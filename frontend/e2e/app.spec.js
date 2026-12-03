@@ -1233,17 +1233,23 @@ test.describe('Habbit App E2E', () => {
     await expect(bottomNav).toBeHidden();
     await assertNoHorizontalOverflow(page);
 
-    const jEditorBox = await page.locator('#editor-journal-content').boundingBox();
-    expect(jEditorBox).not.toBeNull();
-    expect(jEditorBox.height).toBeGreaterThanOrEqual(300);
+    const jEditor0Box = await page.locator('#editor-journal-content').boundingBox();
+    const jEditor1Box = await page.locator('#editor-journal-content-1').boundingBox();
+    const jEditor2Box = await page.locator('#editor-journal-content-2').boundingBox();
+    expect(jEditor0Box).not.toBeNull();
+    expect(jEditor1Box).not.toBeNull();
+    expect(jEditor2Box).not.toBeNull();
+    expect(jEditor0Box.height).toBeGreaterThanOrEqual(300);
+    expect(jEditor1Box.height).toBeGreaterThanOrEqual(300);
+    expect(jEditor2Box.height).toBeGreaterThanOrEqual(300);
+    expect(jEditor1Box.y).toBeGreaterThan(jEditor0Box.y);
+    expect(jEditor2Box.y).toBeGreaterThan(jEditor1Box.y);
+    await expect(page.locator('#btn-journal-prompt-0')).toHaveCount(0);
+    await expect(page.locator('#btn-journal-prompt-next')).toHaveCount(0);
 
-    // Type in prompt 1 -> answered dot visible -> step to prompt 2 -> word count combines both
+    // Type in prompt 1 and stacked prompt 2 -> word count combines both
     await page.locator('#editor-journal-content').fill('Focused writing session');
-    const pill0 = page.locator('#btn-journal-prompt-0');
-    await expect(pill0).toHaveAttribute('data-answered', 'true');
-    await expect(pill0.locator('.journal-prompt-answered-dot')).toBeVisible();
-
-    await page.click('#btn-journal-prompt-next');
+    await page.locator('#editor-journal-content-1').scrollIntoViewIfNeeded();
     await page.locator('#editor-journal-content-1').fill('Clear evening wind down');
     await expect(page.locator('#journal-total-words')).toHaveText('7 words');
 
@@ -1288,7 +1294,7 @@ test.describe('Habbit App E2E', () => {
     await expect(appHeader).toBeVisible();
     await expect(bottomNav).toBeVisible();
 
-    // 3. Dark mode + Desktop (1024x768): verify selected prompt pill contrast & centered canvas
+    // 3. Dark mode + Desktop (1024x768): verify stacked canvas centered max-w-2xl & zero horizontal overflow
     await page.click('button[data-tab="settings"]');
     await page.click('#theme-option-dark');
     await expect(page.locator('html')).toHaveClass(/\bdark\b/);
@@ -1302,13 +1308,13 @@ test.describe('Habbit App E2E', () => {
     await expect(bottomNav).toBeHidden();
     await assertNoHorizontalOverflow(page);
 
-    const activePill = page.locator('#btn-journal-prompt-0');
-    await expect(activePill).toHaveCSS('background-color', 'rgb(198, 120, 120)');
-    await expect(activePill).toHaveCSS('color', 'rgb(28, 27, 24)');
-
     const desktopEditorBox = await page.locator('#editor-journal-content').boundingBox();
     expect(desktopEditorBox).not.toBeNull();
     expect(desktopEditorBox.width).toBeLessThanOrEqual(674);
     expect(desktopEditorBox.height).toBeGreaterThanOrEqual(300);
+
+    const desktopEditor1Box = await page.locator('#editor-journal-content-1').boundingBox();
+    expect(desktopEditor1Box).not.toBeNull();
+    expect(desktopEditor1Box.y).toBeGreaterThan(desktopEditorBox.y);
   });
 });

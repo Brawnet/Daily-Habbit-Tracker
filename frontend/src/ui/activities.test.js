@@ -163,26 +163,31 @@ describe('ui/activities.js UI view - Choice Hub & Books Summary', () => {
     const journalView = root.querySelector('#journal-view');
     expect(journalView).not.toBeNull();
 
-    // Single-prompt canvas shows prompt 1 first and steps cleanly across all 3 default prompts
+    // All 3 default prompt sections stack simultaneously in #journal-prompts-scroll without 1/2/3 stepper controls
+    expect(root.querySelector('#btn-journal-prompt-0')).toBeNull();
+    expect(root.querySelector('#btn-journal-prompt-prev')).toBeNull();
+    expect(root.querySelector('#btn-journal-prompt-next')).toBeNull();
+
+    const scrollWrap = root.querySelector('#journal-prompts-scroll');
+    expect(scrollWrap).not.toBeNull();
+    const sections = root.querySelectorAll('.journal-prompt-section');
+    expect(sections).toHaveLength(3);
+
     const editor0 = root.querySelector('#editor-journal-content');
     expect(editor0).not.toBeNull();
     expect(editor0.getAttribute('aria-label')).toBe('How was your day?');
     expect(editor0.style.fontSize).toBe('16px');
+    expect(editor0.classList.contains('min-h-[42dvh]')).toBe(true);
 
-    const prompt1Pill = root.querySelector('#btn-journal-prompt-1');
-    const prompt2Pill = root.querySelector('#btn-journal-prompt-2');
-    expect(prompt1Pill).not.toBeNull();
-    expect(prompt2Pill).not.toBeNull();
-
-    prompt1Pill.click();
     const editor1 = root.querySelector('#editor-journal-content-1');
     expect(editor1).not.toBeNull();
     expect(editor1.getAttribute('aria-label')).toBe('What went well today?');
+    expect(editor1.classList.contains('min-h-[42dvh]')).toBe(true);
 
-    root.querySelector('#btn-journal-prompt-next').click();
     const editor2 = root.querySelector('#editor-journal-content-2');
     expect(editor2).not.toBeNull();
     expect(editor2.getAttribute('aria-label')).toBe('What could be improved?');
+    expect(editor2.classList.contains('min-h-[42dvh]')).toBe(true);
 
     // Additional notes card is not rendered
     expect(root.querySelector('#journal-notes-card')).toBeNull();
@@ -222,6 +227,7 @@ describe('ui/activities.js UI view - Choice Hub & Books Summary', () => {
     await new Promise((r) => setTimeout(r, 10));
 
     const editor0 = root.querySelector('#editor-journal-content');
+    const editor1 = root.querySelector('#editor-journal-content-1');
     const wordBadge = root.querySelector('#journal-total-words');
 
     expect(wordBadge.textContent).toBe('0 words');
@@ -231,16 +237,12 @@ describe('ui/activities.js UI view - Choice Hub & Books Summary', () => {
     editor0.dispatchEvent({ type: 'input' });
 
     expect(wordBadge.textContent).toBe('5 words');
-    expect(root.querySelector('#btn-journal-prompt-0').getAttribute('data-answered')).toBe('true');
 
-    // Switch to prompt 2 and type
-    root.querySelector('#btn-journal-prompt-1').click();
-    const editor1 = root.querySelector('#editor-journal-content-1');
+    // Type directly in stacked prompt 2
     editor1.innerHTML = '<p>Finished the morning workout early</p>';
     editor1.dispatchEvent({ type: 'input' });
 
     expect(wordBadge.textContent).toBe('10 words');
-    expect(root.querySelector('#btn-journal-prompt-1').getAttribute('data-answered')).toBe('true');
 
     // Fast-forward past debounce (800ms)
     await new Promise((r) => setTimeout(r, 850));
@@ -297,7 +299,6 @@ describe('ui/activities.js UI view - Choice Hub & Books Summary', () => {
     const editor0 = root.querySelector('#editor-journal-content');
     expect(editor0.innerHTML).toBe('Felt very accomplished.');
 
-    root.querySelector('#btn-journal-prompt-1').click();
     const editor1 = root.querySelector('#editor-journal-content-1');
     expect(editor1.innerHTML).toBe('Completed all deep work sprints.');
 
@@ -776,8 +777,7 @@ describe('ui/activities.js UI view - Choice Hub & Books Summary', () => {
 
     expect(root.querySelector('#btn-customize-prompts')).toBeNull();
 
-    // Archived prompt with saved answer MUST be rendered and editable when selected
-    root.querySelector('#btn-journal-prompt-1').click();
+    // Archived prompt with saved answer MUST be rendered and editable in stacked sections
     const archivedEditor = root.querySelector('#editor-journal-content-1');
     expect(archivedEditor).not.toBeNull();
     expect(archivedEditor.getAttribute('aria-label')).toBe('Legacy Evening Question?');
@@ -836,13 +836,11 @@ describe('ui/activities.js UI view - Choice Hub & Books Summary', () => {
 
     expect(root.querySelector('#journal-notes-card')).toBeNull();
     expect(root.querySelector('#editor-journal-content').innerHTML).toBe('Steady progress today.');
-    root.querySelector('#btn-journal-prompt-3').click();
     const legacyNotesEditor = root.querySelector('#editor-journal-content-3');
     expect(legacyNotesEditor).not.toBeNull();
     expect(legacyNotesEditor.getAttribute('aria-label')).toBe('Additional Notes');
     expect(legacyNotesEditor.innerHTML).toBe('Kept reading before bed.');
 
-    root.querySelector('#btn-journal-prompt-0').click();
     root.querySelector('#editor-journal-content').innerHTML = '<p>Updated steady progress.</p>';
     root.querySelector('#editor-journal-content').dispatchEvent({ type: 'input' });
     root.querySelector('#btn-back-from-journal-to-activities').click();
@@ -1414,41 +1412,47 @@ describe('ui/activities.js UI view - Choice Hub & Books Summary', () => {
     expect(shellModule.setWritingFocusMode).toHaveBeenLastCalledWith(false);
   });
 
-  it('supports single-prompt stepper navigation, live answered dot indicator, and full-page Book Chapter editing', async () => {
+  it('stacks all prompt sections with bottom formatting targeting focused prompt, and supports full-page Book Chapter editing', async () => {
     const book = await repoModule.addBook({ title: 'Atomic Habits', author: 'James Clear' });
 
     const root = mockDoc.createElement('div');
     const cleanup = mount(root);
     await new Promise((r) => setTimeout(r, 15));
 
-    // Journal stepper & answered dot
+    // Stacked Journal sections & sticky bottom toolbar targeting focused editor
     root.querySelector('#choice-journals').click();
     await new Promise((r) => setTimeout(r, 15));
     root.querySelector('#btn-choice-write-journal').click();
     await new Promise((r) => setTimeout(r, 15));
 
-    const prevBtn = root.querySelector('#btn-journal-prompt-prev');
-    const nextBtn = root.querySelector('#btn-journal-prompt-next');
-    expect(prevBtn.disabled).toBe(true);
-    expect(nextBtn.disabled).toBe(false);
+    expect(root.querySelector('#btn-journal-prompt-0')).toBeNull();
+    expect(root.querySelector('#btn-journal-prompt-prev')).toBeNull();
+    expect(root.querySelector('#btn-journal-prompt-next')).toBeNull();
 
-    const pill0 = root.querySelector('#btn-journal-prompt-0');
-    expect(pill0.getAttribute('aria-pressed')).toBe('true');
-    expect(pill0.getAttribute('data-answered')).toBe('false');
-    expect(pill0.querySelector('.journal-prompt-answered-dot').classList.contains('hidden')).toBe(true);
+    const sections = root.querySelectorAll('.journal-prompt-section');
+    expect(sections).toHaveLength(3);
 
-    root.querySelector('#editor-journal-content').innerHTML = '<p>Steady progress</p>';
-    root.querySelector('#editor-journal-content').dispatchEvent({ type: 'input' });
+    const editor0 = root.querySelector('#editor-journal-content');
+    const editor1 = root.querySelector('#editor-journal-content-1');
+    const editor2 = root.querySelector('#editor-journal-content-2');
+    expect(editor0.classList.contains('min-h-[42dvh]')).toBe(true);
+    expect(editor1.classList.contains('min-h-[42dvh]')).toBe(true);
+    expect(editor2.classList.contains('min-h-[42dvh]')).toBe(true);
 
-    expect(pill0.getAttribute('data-answered')).toBe('true');
-    expect(pill0.querySelector('.journal-prompt-answered-dot').classList.contains('hidden')).toBe(false);
+    // Focus prompt 2 editor and trigger bottom Bullet button -> targets editor1
+    const execSpy = vi.fn();
+    mockDoc.execCommand = execSpy;
+    const focus1Spy = vi.spyOn(editor1, 'focus');
+    editor1.dispatchEvent({ type: 'focus' });
+    editor1.innerHTML = '<ul><li>Focused list point</li></ul>';
+    root.querySelector('#btn-journal-bullet').click();
+    expect(focus1Spy).toHaveBeenCalledTimes(1);
+    expect(execSpy).toHaveBeenCalledWith('insertUnorderedList', false, null);
+    expect(root.querySelector('#journal-total-words').textContent).toBe('3 words');
 
-    nextBtn.click();
-    expect(prevBtn.disabled).toBe(false);
-    expect(root.querySelector('#btn-journal-prompt-1').getAttribute('aria-pressed')).toBe('true');
-    expect(root.querySelector('#editor-journal-content-1')).not.toBeNull();
-    prevBtn.click();
-    expect(root.querySelector('#editor-journal-content').innerHTML).toBe('<p>Steady progress</p>');
+    editor0.innerHTML = '<p>Steady progress</p>';
+    editor0.dispatchEvent({ type: 'input' });
+    expect(root.querySelector('#journal-total-words').textContent).toBe('5 words');
 
     root.querySelector('#btn-back-from-journal-to-activities').click();
     await new Promise((r) => setTimeout(r, 15));

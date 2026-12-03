@@ -547,184 +547,105 @@ export function renderPromptCardsJournal({
     })
     .sort((a, b) => a.order - b.order);
 
-  let activeIdx = 0;
+  // Row 3: Scrollable Document Body with Vertically Stacked Edge-to-Edge Prompt Sections
+  const promptsScroll = document.createElement('div');
+  promptsScroll.id = 'journal-prompts-scroll';
+  promptsScroll.className =
+    'flex-1 min-h-0 overflow-y-auto overscroll-contain divide-y divide-[#E6E4DF] dark:divide-[#33302C]';
 
-  // Row 3: Prompt Stepper Row (numbered pills + answered dot + Prev/Next)
-  const stepperRow = document.createElement('div');
-  stepperRow.className =
-    'flex items-center justify-between gap-2 px-3 py-1.5 border-b border-[#E6E4DF]/70 dark:border-[#33302C]/70 shrink-0';
+  let activePromptRef = null;
+  let wordCountEl = null;
 
-  const pillsWrap = document.createElement('div');
-  pillsWrap.className = 'flex items-center gap-1.5 overflow-x-auto';
-
-  const pillButtons = [];
-  const pillDots = [];
-
-  const navArrows = document.createElement('div');
-  navArrows.className = 'flex items-center gap-1 shrink-0';
-
-  const prevPromptBtn = document.createElement('button');
-  prevPromptBtn.type = 'button';
-  prevPromptBtn.id = 'btn-journal-prompt-prev';
-  prevPromptBtn.setAttribute('aria-label', 'Previous prompt');
-  prevPromptBtn.className =
-    'min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-xs font-mono font-bold border border-[#E6E4DF] dark:border-[#33302C] text-[#68655F] dark:text-[#A39E93] hover:text-[#1C1B18] dark:hover:text-[#F4F1EA] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition-colors';
-  prevPromptBtn.textContent = '←';
-
-  const nextPromptBtn = document.createElement('button');
-  nextPromptBtn.type = 'button';
-  nextPromptBtn.id = 'btn-journal-prompt-next';
-  nextPromptBtn.setAttribute('aria-label', 'Next prompt');
-  nextPromptBtn.className =
-    'min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-xs font-mono font-bold border border-[#E6E4DF] dark:border-[#33302C] text-[#68655F] dark:text-[#A39E93] hover:text-[#1C1B18] dark:hover:text-[#F4F1EA] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition-colors';
-  nextPromptBtn.textContent = '→';
-
-  navArrows.appendChild(prevPromptBtn);
-  navArrows.appendChild(nextPromptBtn);
-  stepperRow.appendChild(pillsWrap);
-  stepperRow.appendChild(navArrows);
-  container.appendChild(stepperRow);
-
-  // Row 4: Active Prompt Heading + Edge-to-Edge Full-Height Writing Area
-  const promptHead = document.createElement('div');
-  promptHead.className = 'flex items-start justify-between gap-2 px-4 pt-3 pb-2 shrink-0';
-
-  const questionTitle = document.createElement('h3');
-  questionTitle.id = 'journal-active-prompt-title';
-  questionTitle.className =
-    'text-base font-serif font-semibold text-[#1C1B18] dark:text-[#F4F1EA] leading-snug';
-
-  const archivedBadge = document.createElement('span');
-  archivedBadge.id = 'journal-active-prompt-archived';
-  archivedBadge.className =
-    'hidden px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-[#EFECE6] dark:bg-[#2C2926] text-[#68655F] dark:text-[#A39E93] shrink-0';
-  archivedBadge.textContent = 'Archived prompt';
-
-  promptHead.appendChild(questionTitle);
-  promptHead.appendChild(archivedBadge);
-  container.appendChild(promptHead);
-
-  const editor = document.createElement('div');
-  editor.setAttribute('contenteditable', 'true');
-  editor.setAttribute('role', 'textbox');
-  editor.setAttribute('aria-multiline', 'true');
-  editor.style.fontSize = '16px';
-  editor.className =
-    'rich-editor flex-1 min-h-0 w-full px-4 py-2 text-base bg-transparent text-[#1C1B18] dark:text-[#F4F1EA] focus:outline-none overflow-y-auto leading-relaxed [&_ol]:list-decimal [&_ol]:list-outside [&_ol]:pl-6 [&_ol]:my-1.5 [&_ul]:list-disc [&_ul]:list-outside [&_ul]:pl-6 [&_ul]:my-1.5 [&_p]:my-1.5';
-  container.appendChild(editor);
-
-  function syncPillIndicator(index) {
-    const p = visiblePrompts[index];
-    const pill = pillButtons[index];
-    const dot = pillDots[index];
-    if (!p || !pill || !dot) return;
-    const isAnswered = !isBlank(answers?.[p.id]);
-    const isSelected = index === activeIdx;
-    pill.setAttribute('data-answered', isAnswered ? 'true' : 'false');
-    pill.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
-    pill.className = isSelected
-      ? 'journal-prompt-pill relative min-h-[44px] min-w-[44px] px-3 rounded-lg text-xs font-mono font-bold bg-[#9E4B4B] dark:bg-[#C67878] text-[#FAF8F5] dark:text-[#1C1B18] inline-flex items-center justify-center gap-1 cursor-pointer transition-colors'
-      : 'journal-prompt-pill relative min-h-[44px] min-w-[44px] px-3 rounded-lg text-xs font-mono font-semibold text-[#68655F] dark:text-[#A39E93] border border-[#E6E4DF] dark:border-[#33302C] hover:bg-[#EFECE6] dark:hover:bg-[#2C2926] inline-flex items-center justify-center gap-1 cursor-pointer transition-colors';
-    if (isAnswered) {
-      dot.className = isSelected
-        ? 'journal-prompt-answered-dot w-1.5 h-1.5 rounded-full bg-[#FAF8F5] dark:bg-[#1C1B18] inline-block'
-        : 'journal-prompt-answered-dot w-1.5 h-1.5 rounded-full bg-[#B56565] dark:bg-[#D99191] inline-block';
-    } else {
-      dot.className = 'journal-prompt-answered-dot hidden w-1.5 h-1.5 rounded-full';
+  function syncPromptAnswers(promptObj, editorEl) {
+    if (!promptObj || !editorEl) return;
+    answers[promptObj.id] = editorEl.innerHTML;
+    if (wordCountEl) {
+      wordCountEl.textContent = `${computeWordCount(answers)} words`;
     }
-  }
-
-  function renderActivePrompt({ focusEditor = false } = {}) {
-    const activePrompt = visiblePrompts[activeIdx];
-    if (!activePrompt) {
-      questionTitle.textContent = 'No active prompts';
-      archivedBadge.classList.add('hidden');
-      editor.removeAttribute('id');
-      editor.id = 'editor-journal-content';
-      editor.setAttribute('aria-label', 'Journal reflection');
-      editor.innerHTML = '';
-      prevPromptBtn.disabled = true;
-      nextPromptBtn.disabled = true;
-      return;
-    }
-
-    questionTitle.textContent = activePrompt.prompt;
-    if (activePrompt.archived) {
-      archivedBadge.classList.remove('hidden');
-    } else {
-      archivedBadge.classList.add('hidden');
-    }
-
-    editor.removeAttribute('id');
-    editor.id = activeIdx === 0 ? 'editor-journal-content' : `editor-journal-content-${activeIdx}`;
-    editor.setAttribute('aria-label', activePrompt.prompt);
-    editor.setAttribute('data-prompt-id', activePrompt.id);
-    editor.innerHTML = answers[activePrompt.id] || '';
-
-    for (let i = 0; i < visiblePrompts.length; i += 1) {
-      syncPillIndicator(i);
-    }
-
-    prevPromptBtn.disabled = activeIdx <= 0;
-    nextPromptBtn.disabled = activeIdx >= visiblePrompts.length - 1;
-
-    if (focusEditor) {
-      editor.focus?.();
-    }
-  }
-
-  visiblePrompts.forEach((p, idx) => {
-    const pillBtn = document.createElement('button');
-    pillBtn.type = 'button';
-    pillBtn.id = `btn-journal-prompt-${idx}`;
-    pillBtn.setAttribute('data-prompt-index', String(idx));
-    pillBtn.setAttribute('data-prompt-id', p.id);
-    pillBtn.setAttribute('aria-label', `Prompt ${idx + 1}: ${p.prompt}`);
-
-    const numText = document.createElement('span');
-    numText.textContent = String(idx + 1);
-
-    const dotSpan = document.createElement('span');
-    dotSpan.setAttribute('aria-hidden', 'true');
-
-    pillBtn.appendChild(numText);
-    pillBtn.appendChild(dotSpan);
-    pillBtn.addEventListener('click', () => {
-      if (idx === activeIdx) return;
-      activeIdx = idx;
-      renderActivePrompt({ focusEditor: true });
-    });
-
-    pillButtons.push(pillBtn);
-    pillDots.push(dotSpan);
-    pillsWrap.appendChild(pillBtn);
-  });
-
-  prevPromptBtn.addEventListener('click', () => {
-    if (activeIdx > 0) {
-      activeIdx -= 1;
-      renderActivePrompt({ focusEditor: true });
-    }
-  });
-
-  nextPromptBtn.addEventListener('click', () => {
-    if (activeIdx < visiblePrompts.length - 1) {
-      activeIdx += 1;
-      renderActivePrompt({ focusEditor: true });
-    }
-  });
-
-  function syncActiveEditorChange() {
-    const activePrompt = visiblePrompts[activeIdx];
-    if (!activePrompt) return;
-    answers[activePrompt.id] = editor.innerHTML;
-    wordCountEl.textContent = `${computeWordCount(answers)} words`;
-    syncPillIndicator(activeIdx);
     onUpdateAnswers?.();
   }
 
-  // Row 5: Sticky Bottom Formatting Toolbar
-  const { bar: bottomToolbar, wordCountEl } = createWritingFormatToolbar({
+  function applyFormatToActiveEditor(command) {
+    if (!activePromptRef) return;
+    const { prompt: promptObj, editor: editorEl } = activePromptRef;
+    editorEl.focus?.();
+    if (typeof document !== 'undefined' && typeof document.execCommand === 'function') {
+      document.execCommand(command, false, null);
+    }
+    syncPromptAnswers(promptObj, editorEl);
+  }
+
+  if (visiblePrompts.length === 0) {
+    const emptyState = document.createElement('div');
+    emptyState.className = 'px-4 py-8 text-sm text-[#68655F] dark:text-[#A39E93] text-center';
+    emptyState.textContent = 'No active prompts';
+    promptsScroll.appendChild(emptyState);
+  } else {
+    visiblePrompts.forEach((p, idx) => {
+      const section = document.createElement('section');
+      section.className = 'journal-prompt-section flex flex-col px-4 py-4';
+      section.setAttribute('data-prompt-id', p.id);
+
+      const headRow = document.createElement('div');
+      headRow.className = 'flex items-center gap-2.5 flex-wrap pb-2';
+
+      const numBadge = document.createElement('span');
+      numBadge.className =
+        'w-6 h-6 rounded-md badge-rose text-xs font-mono font-bold flex items-center justify-center shrink-0';
+      numBadge.textContent = String(idx + 1);
+
+      const questionTitle = document.createElement('h3');
+      questionTitle.className =
+        'text-base font-serif font-semibold text-[#1C1B18] dark:text-[#F4F1EA] leading-snug';
+      questionTitle.textContent = p.prompt;
+
+      headRow.appendChild(numBadge);
+      headRow.appendChild(questionTitle);
+
+      if (p.archived) {
+        const archivedBadge = document.createElement('span');
+        archivedBadge.className =
+          'px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-[#EFECE6] dark:bg-[#2C2926] text-[#68655F] dark:text-[#A39E93] shrink-0';
+        archivedBadge.textContent = 'Archived prompt';
+        headRow.appendChild(archivedBadge);
+      }
+
+      const editor = document.createElement('div');
+      editor.id = idx === 0 ? 'editor-journal-content' : `editor-journal-content-${idx}`;
+      editor.setAttribute('contenteditable', 'true');
+      editor.setAttribute('role', 'textbox');
+      editor.setAttribute('aria-multiline', 'true');
+      editor.setAttribute('aria-label', p.prompt);
+      editor.setAttribute('data-prompt-id', p.id);
+      editor.style.fontSize = '16px';
+      editor.className =
+        'rich-editor w-full min-h-[42dvh] py-1 text-base bg-transparent text-[#1C1B18] dark:text-[#F4F1EA] focus:outline-none leading-relaxed [&_ol]:list-decimal [&_ol]:list-outside [&_ol]:pl-6 [&_ol]:my-1.5 [&_ul]:list-disc [&_ul]:list-outside [&_ul]:pl-6 [&_ul]:my-1.5 [&_p]:my-1.5';
+      editor.innerHTML = answers[p.id] || '';
+
+      const setActiveRef = () => {
+        activePromptRef = { prompt: p, editor };
+      };
+      if (idx === 0) {
+        setActiveRef();
+      }
+
+      editor.addEventListener('focus', setActiveRef);
+      editor.addEventListener('pointerdown', setActiveRef);
+      editor.addEventListener('input', () => {
+        setActiveRef();
+        syncPromptAnswers(p, editor);
+      });
+
+      section.appendChild(headRow);
+      section.appendChild(editor);
+      promptsScroll.appendChild(section);
+    });
+  }
+
+  container.appendChild(promptsScroll);
+
+  // Row 4: Sticky Bottom Formatting Toolbar
+  const toolbarResult = createWritingFormatToolbar({
     accent: 'rose',
     bulletId: 'btn-journal-bullet',
     numberId: 'btn-journal-number',
@@ -740,26 +661,12 @@ export function renderPromptCardsJournal({
             onClick: onDone,
           }
         : undefined,
-    onBullet: () => {
-      editor.focus();
-      if (typeof document !== 'undefined' && typeof document.execCommand === 'function') {
-        document.execCommand('insertUnorderedList', false, null);
-      }
-      syncActiveEditorChange();
-    },
-    onNumber: () => {
-      editor.focus();
-      if (typeof document !== 'undefined' && typeof document.execCommand === 'function') {
-        document.execCommand('insertOrderedList', false, null);
-      }
-      syncActiveEditorChange();
-    },
+    onBullet: () => applyFormatToActiveEditor('insertUnorderedList'),
+    onNumber: () => applyFormatToActiveEditor('insertOrderedList'),
   });
+  wordCountEl = toolbarResult.wordCountEl;
 
-  editor.addEventListener('input', syncActiveEditorChange);
-
-  renderActivePrompt();
-  container.appendChild(bottomToolbar);
+  container.appendChild(toolbarResult.bar);
   return container;
 }
 

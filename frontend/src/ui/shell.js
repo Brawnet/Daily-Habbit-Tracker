@@ -21,6 +21,8 @@ let midnightTimeout = null;
 
 let shellMounted = false;
 let rootElement = null;
+let shellLayoutElement = null;
+let headerElement = null;
 let tabContentElement = null;
 let bottomNavElement = null;
 let syncDotElement = null;
@@ -29,6 +31,12 @@ let syncBadgeElement = null;
 let syncButtonElement = null;
 
 let appHeightListenersAttached = false;
+let writingFocusActive = false;
+let detachWritingViewport = null;
+
+const DEFAULT_TAB_CONTENT_CLASS =
+  'flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 pt-4 animate-stagger-in';
+const WRITING_TAB_CONTENT_CLASS = 'flex-1 min-h-0 flex flex-col overflow-hidden';
 
 /**
  * Dynamically synchronizes --app-height based on iOS standalone mode and orientation
@@ -309,6 +317,8 @@ export function navigate(name, updateUrl = true) {
     currentCleanup = null;
   }
 
+  setWritingFocusMode(false);
+
   currentTab = name;
 
   // Update Bottom Nav active state
@@ -341,6 +351,85 @@ export function navigate(name, updateUrl = true) {
         </div>
       `;
     }
+  }
+}
+
+function applyDefaultTabContentLayout() {
+  if (!tabContentElement) return;
+  tabContentElement.className = DEFAULT_TAB_CONTENT_CLASS;
+  tabContentElement.style.paddingTop = '';
+  tabContentElement.style.paddingLeft = 'max(16px, env(safe-area-inset-left, 0px))';
+  tabContentElement.style.paddingRight = 'max(16px, env(safe-area-inset-right, 0px))';
+  tabContentElement.style.paddingBottom = 'calc(max(12px, env(safe-area-inset-bottom, 12px)) + 88px)';
+}
+
+function syncWritingKeyboardInset() {
+  if (!writingFocusActive || !tabContentElement) return;
+  const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+  if (!vv) {
+    tabContentElement.style.paddingBottom = '0px';
+    return;
+  }
+  const layoutHeight =
+    (shellLayoutElement && shellLayoutElement.clientHeight) ||
+    (typeof window !== 'undefined' ? window.innerHeight : 0) ||
+    0;
+  const inset = Math.max(0, Math.round(layoutHeight - vv.height - (vv.offsetTop || 0)));
+  tabContentElement.style.paddingBottom = inset >= 80 ? `${inset}px` : '0px';
+}
+
+/**
+ * Toggles distraction-free full-page writing mode by hiding shell header & bottom nav
+ * and docking the editor canvas cleanly above any open virtual keyboard via visualViewport.
+ * @param {boolean} active
+ */
+export function setWritingFocusMode(active) {
+  const nextActive = Boolean(active);
+  if (typeof detachWritingViewport === 'function') {
+    detachWritingViewport();
+    detachWritingViewport = null;
+  }
+
+  writingFocusActive = nextActive;
+
+  if (shellLayoutElement) {
+    if (nextActive) {
+      shellLayoutElement.setAttribute('data-writing-focus', 'true');
+    } else {
+      shellLayoutElement.removeAttribute('data-writing-focus');
+    }
+  }
+
+  if (headerElement) {
+    if (nextActive) headerElement.classList.add('hidden');
+    else headerElement.classList.remove('hidden');
+  }
+  if (bottomNavElement) {
+    if (nextActive) bottomNavElement.classList.add('hidden');
+    else bottomNavElement.classList.remove('hidden');
+  }
+
+  if (!tabContentElement) return;
+
+  if (nextActive) {
+    tabContentElement.className = WRITING_TAB_CONTENT_CLASS;
+    tabContentElement.style.paddingTop = 'env(safe-area-inset-top, 0px)';
+    tabContentElement.style.paddingLeft = 'env(safe-area-inset-left, 0px)';
+    tabContentElement.style.paddingRight = 'env(safe-area-inset-right, 0px)';
+    tabContentElement.style.paddingBottom = '0px';
+
+    syncWritingKeyboardInset();
+    const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+    if (vv && typeof vv.addEventListener === 'function') {
+      vv.addEventListener('resize', syncWritingKeyboardInset);
+      vv.addEventListener('scroll', syncWritingKeyboardInset);
+      detachWritingViewport = () => {
+        vv.removeEventListener('resize', syncWritingKeyboardInset);
+        vv.removeEventListener('scroll', syncWritingKeyboardInset);
+      };
+    }
+  } else {
+    applyDefaultTabContentLayout();
   }
 }
 
@@ -447,9 +536,11 @@ export function mountShell(rootEl) {
   attachAppHeightListeners();
 
   const shellLayout = document.createElement('div');
+  shellLayoutElement = shellLayout;
   shellLayout.className = 'shell-layout relative flex flex-col bg-[#F6F5F2] text-[#1C1B18] dark:bg-[#161514] dark:text-[#F4F1EA] antialiased select-none';
   // --- Header ---
   const header = document.createElement('header');
+  headerElement = header;
   header.className =
     'editorial-header flex items-center justify-between px-4 pb-3 shrink-0';
   header.style.paddingTop = 'calc(env(safe-area-inset-top, 0px) + 12px)';
@@ -525,10 +616,7 @@ export function mountShell(rootEl) {
   tabContentElement = document.createElement('main');
   tabContentElement.id = 'tab-content';
   tabContentElement.setAttribute('role', 'tabpanel');
-  tabContentElement.className = 'flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 pt-4 animate-stagger-in';
-  tabContentElement.style.paddingLeft = 'max(16px, env(safe-area-inset-left, 0px))';
-  tabContentElement.style.paddingRight = 'max(16px, env(safe-area-inset-right, 0px))';
-  tabContentElement.style.paddingBottom = 'calc(max(12px, env(safe-area-inset-bottom, 12px)) + 88px)';
+  applyDefaultTabContentLayout();
 
   // --- Floating Toast Containers ---
   const toastContainer = createToastContainer('bottom');

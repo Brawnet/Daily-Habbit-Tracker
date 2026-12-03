@@ -108,6 +108,7 @@ describe('ui/shell.js', () => {
       msUntilNextDay: vi.fn(() => 3600000),
     }));
 
+    // Import setWritingFocusMode when resolving shell.js
     const shell = await import('./shell.js');
     mountShell = shell.mountShell;
     registerTab = shell.registerTab;
@@ -537,6 +538,97 @@ describe('ui/shell.js', () => {
 
     // Should have re-rendered active tab
     expect(mountToday).toHaveBeenCalledTimes(2);
+  });
+
+  it('toggles writing focus mode chrome, safe-area full-bleed canvas, visualViewport keyboard inset, and resets cleanly on navigate', async () => {
+    const { setWritingFocusMode } = await import('./shell.js');
+    expect(typeof setWritingFocusMode).toBe('function');
+
+    const vvListeners = {};
+    const mockVv = {
+      height: 852,
+      offsetTop: 0,
+      addEventListener: vi.fn((type, cb) => {
+        if (!vvListeners[type]) vvListeners[type] = [];
+        vvListeners[type].push(cb);
+      }),
+      removeEventListener: vi.fn((type, cb) => {
+        if (!vvListeners[type]) return;
+        vvListeners[type] = vvListeners[type].filter((h) => h !== cb);
+      }),
+      dispatch(type) {
+        for (const h of vvListeners[type] || []) h();
+      },
+    };
+    mockWin.innerHeight = 852;
+    mockWin.visualViewport = mockVv;
+
+    const root = mockDoc.createElement('div');
+    registerTab('today', { title: 'Today', icon: '<span>t</span>', mount: vi.fn() });
+    registerTab('activities', { title: 'Activities', icon: '<span>a</span>', mount: vi.fn() });
+    mountShell(root);
+
+    const shellLayout = root.children[0];
+    const header = shellLayout.children[0];
+    const tabContent = mockDoc.getElementById('tab-content');
+    const bottomNav = mockDoc.getElementById('bottom-nav');
+    shellLayout.clientHeight = 852;
+
+    // 1. Enable writing focus mode
+    setWritingFocusMode(true);
+
+    expect(shellLayout.getAttribute('data-writing-focus')).toBe('true');
+    expect(header.classList.contains('hidden')).toBe(true);
+    expect(bottomNav.classList.contains('hidden')).toBe(true);
+    expect(tabContent.classList.contains('overflow-hidden')).toBe(true);
+    expect(tabContent.classList.contains('overflow-y-auto')).toBe(false);
+    expect(tabContent.classList.contains('px-4')).toBe(false);
+    expect(tabContent.classList.contains('pt-4')).toBe(false);
+    expect(tabContent.style.paddingTop).toBe('env(safe-area-inset-top, 0px)');
+    expect(tabContent.style.paddingLeft).toBe('env(safe-area-inset-left, 0px)');
+    expect(tabContent.style.paddingRight).toBe('env(safe-area-inset-right, 0px)');
+    expect(tabContent.style.paddingBottom).toBe('0px');
+    expect(mockVv.addEventListener).toHaveBeenCalledWith('resize', expect.any(Function));
+    expect(mockVv.addEventListener).toHaveBeenCalledWith('scroll', expect.any(Function));
+
+    // Small viewport delta (<80px, e.g. 48pt status bar difference) stays 0px
+    mockVv.height = 804;
+    mockVv.dispatch('resize');
+    expect(tabContent.style.paddingBottom).toBe('0px');
+
+    // Software keyboard opens (inset >= 80px) -> docks sticky toolbar cleanly above keyboard
+    mockVv.height = 512;
+    mockVv.offsetTop = 0;
+    mockVv.dispatch('resize');
+    expect(tabContent.style.paddingBottom).toBe('340px');
+
+    // 2. Disable writing focus mode -> restores chrome, classes, safe areas, and removes listeners
+    setWritingFocusMode(false);
+
+    expect(shellLayout.getAttribute('data-writing-focus')).toBeNull();
+    expect(header.classList.contains('hidden')).toBe(false);
+    expect(bottomNav.classList.contains('hidden')).toBe(false);
+    expect(tabContent.classList.contains('overflow-y-auto')).toBe(true);
+    expect(tabContent.classList.contains('px-4')).toBe(true);
+    expect(tabContent.classList.contains('pt-4')).toBe(true);
+    expect(tabContent.classList.contains('overflow-hidden')).toBe(false);
+    expect(tabContent.style.paddingTop).toBe('');
+    expect(tabContent.style.paddingLeft).toBe('max(16px, env(safe-area-inset-left, 0px))');
+    expect(tabContent.style.paddingRight).toBe('max(16px, env(safe-area-inset-right, 0px))');
+    expect(tabContent.style.paddingBottom).toBe('calc(max(12px, env(safe-area-inset-bottom, 12px)) + 88px)');
+    expect(mockVv.removeEventListener).toHaveBeenCalledWith('resize', expect.any(Function));
+    expect(mockVv.removeEventListener).toHaveBeenCalledWith('scroll', expect.any(Function));
+
+    // 3. Re-enable writing focus mode then switch tabs -> navigate() guarantees chrome restoration
+    setWritingFocusMode(true);
+    expect(header.classList.contains('hidden')).toBe(true);
+    expect(bottomNav.classList.contains('hidden')).toBe(true);
+
+    navigate('today');
+    expect(shellLayout.getAttribute('data-writing-focus')).toBeNull();
+    expect(header.classList.contains('hidden')).toBe(false);
+    expect(bottomNav.classList.contains('hidden')).toBe(false);
+    expect(tabContent.style.paddingBottom).toBe('calc(max(12px, env(safe-area-inset-bottom, 12px)) + 88px)');
   });
 });
 

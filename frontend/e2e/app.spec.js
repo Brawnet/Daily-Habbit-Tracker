@@ -740,7 +740,9 @@ test.describe('Habbit App E2E', () => {
     await expectCompactDayMetaRow();
     await expect(page.locator('#journal-edit-day-value')).toHaveText(dates.longYesterday);
 
-    // 5. Dark mode verification across all 4 surfaces
+    // 5. Dark mode verification across all 4 surfaces (exit writing focus mode first so #bottom-nav is visible)
+    await page.click('#btn-back-from-journal-to-activities');
+    await expect(page.locator('#bottom-nav')).toBeVisible();
     await page.click('button[data-tab="settings"]');
     await page.click('#theme-option-dark');
     await expect(page.locator('#theme-option-dark')).toHaveAttribute('aria-checked', 'true');
@@ -798,11 +800,16 @@ test.describe('Habbit App E2E', () => {
     const cards = page.locator('.journal-entry-item');
     const expectNoHorizontalOverflow = () => assertNoHorizontalOverflow(page);
 
-    // 1. Write a Journal: check optional title field metrics, placement, and dynamic placeholder
+    // 1. Write a Journal: check collapsible title toggle, optional title field metrics, placement, and dynamic placeholder
     await page.click('button[data-tab="activities"]');
     await page.click('#choice-journals');
     await page.click('#btn-choice-write-journal');
 
+    await expect(page.locator('#btn-journal-title-toggle')).toBeVisible();
+    await expect(titleInput).toBeHidden();
+    await expect(dayMeta).toBeVisible();
+
+    await page.click('#btn-journal-title-toggle');
     await expect(titleInput).toBeVisible();
     await expect(titleInput).toHaveAttribute('maxlength', '120');
     await expect(titleInput).toHaveAttribute('placeholder', `Title (defaults to ${dates.longToday})`);
@@ -813,11 +820,12 @@ test.describe('Habbit App E2E', () => {
     expect(dayMetaBox).not.toBeNull();
     expect(titleBox.height).toBeGreaterThanOrEqual(44);
     expect(titleBox.width).toBeGreaterThanOrEqual(44);
-    expect(titleBox.y).toBeLessThan(dayMetaBox.y);
+    expect(titleBox.y).toBeGreaterThan(dayMetaBox.y);
     await expectNoHorizontalOverflow();
 
     // Typing title alone does not inflate prompt word count, then typing prompt counts only prompt words
     await titleInput.fill('Café Deep Focus');
+    await expect(page.locator('#btn-journal-title-toggle')).toContainText('Café Deep Focus');
     await expect(page.locator('#journal-total-words')).toHaveText('0 words');
     await page.locator('#editor-journal-content').fill('Planned tomorrow milestone carefully');
     await expect(page.locator('#journal-total-words')).toHaveText('4 words');
@@ -832,6 +840,7 @@ test.describe('Habbit App E2E', () => {
     }
     await yesterdayCell.click();
 
+    await page.click('#btn-journal-title-toggle');
     await expect(titleInput).toHaveAttribute('placeholder', `Title (defaults to ${dates.longYesterday})`);
     await titleInput.fill('Quiet Victory Yesterday');
     await expect(page.locator('#journal-status')).toHaveText('Saved', { timeout: 3000 });
@@ -878,8 +887,9 @@ test.describe('Habbit App E2E', () => {
     await expect(page.locator('#journal-reader-day-subtitle')).toHaveText(dates.longToday);
 
     await page.click('#btn-edit-journal-entry');
+    await page.click('#btn-journal-title-toggle');
     await expect(titleInput).toHaveValue('Café Deep Focus');
-    expect((await titleInput.boundingBox()).y).toBeLessThan((await dayMeta.boundingBox()).y);
+    expect((await titleInput.boundingBox()).y).toBeGreaterThan((await dayMeta.boundingBox()).y);
     await titleInput.fill('');
     await expect(page.locator('#journal-status')).toHaveText('Saved', { timeout: 3000 });
     await page.click('#btn-back-from-journal-to-activities');
@@ -903,6 +913,7 @@ test.describe('Habbit App E2E', () => {
     await cards.nth(1).click();
     await expect(page.locator('h1#journal-reader-title')).toHaveText('Quiet Victory Yesterday');
     await page.click('#btn-edit-journal-entry');
+    await page.click('#btn-journal-title-toggle');
     await expect(titleInput).toHaveCSS('background-color', 'rgb(34, 32, 30)');
     await expect(titleInput).toHaveCSS('color', 'rgb(244, 241, 234)');
     await expectNoHorizontalOverflow();
@@ -1153,6 +1164,7 @@ test.describe('Habbit App E2E', () => {
     await expectDoneButtonReady();
 
     // Fill title + reflection and tap Done immediately (flushes 800ms debounce before leaving)
+    await page.click('#btn-journal-title-toggle');
     await page.fill('#input-journal-title', 'Done Flow Title');
     await page.locator('#editor-journal-content').fill('Finished via bottom Done button.');
     await doneBtn.click();
@@ -1176,6 +1188,10 @@ test.describe('Habbit App E2E', () => {
     await page.click('#btn-edit-journal-entry');
     await expect(page.locator('#btn-back-from-journal-to-activities')).toContainText('Back to Entry');
 
+    // Exit writing focus mode so #bottom-nav is restored before switching to Settings
+    await page.click('#btn-back-from-journal-to-activities');
+    await expect(page.locator('#bottom-nav')).toBeVisible();
+
     // Switch to Dark mode, reopen Edit Journal, modify title & answer, click Done -> returns to Entry Reader (not Today)
     await page.click('button[data-tab="settings"]');
     await page.click('#theme-option-dark');
@@ -1189,6 +1205,7 @@ test.describe('Habbit App E2E', () => {
 
     await expectDoneButtonReady();
 
+    await page.click('#btn-journal-title-toggle');
     await page.fill('#input-journal-title', 'Edited Reader Headline');
     await page.locator('#editor-journal-content').fill('Updated while editing existing entry.');
     await doneBtn.click();
@@ -1198,5 +1215,106 @@ test.describe('Habbit App E2E', () => {
     await expect(page.locator('#journal-reader-title')).toHaveText('Edited Reader Headline');
     await expect(page.locator('#journal-reader-card')).toContainText('Updated while editing existing entry.');
     await expectTopSavedToastDismisses(true);
+  });
+
+  test('renders full-page distraction-free writing canvas for Journal Entry and Book Chapter across mobile and desktop in Light and Dark modes', async ({ page }) => {
+    const appHeader = page.locator('header.editorial-header');
+    const bottomNav = page.locator('#bottom-nav');
+
+    // 1. Mobile (393x852, Light): Write a Journal hides header & #bottom-nav and gives generous full-height editor
+    await page.setViewportSize({ width: 393, height: 852 });
+    await page.emulateMedia({ colorScheme: 'light' });
+
+    await page.click('button[data-tab="activities"]');
+    await page.click('#choice-journals');
+    await page.click('#btn-choice-write-journal');
+
+    await expect(appHeader).toBeHidden();
+    await expect(bottomNav).toBeHidden();
+    await assertNoHorizontalOverflow(page);
+
+    const jEditor0Box = await page.locator('#editor-journal-content').boundingBox();
+    const jEditor1Box = await page.locator('#editor-journal-content-1').boundingBox();
+    const jEditor2Box = await page.locator('#editor-journal-content-2').boundingBox();
+    expect(jEditor0Box).not.toBeNull();
+    expect(jEditor1Box).not.toBeNull();
+    expect(jEditor2Box).not.toBeNull();
+    expect(jEditor0Box.height).toBeGreaterThanOrEqual(300);
+    expect(jEditor1Box.height).toBeGreaterThanOrEqual(300);
+    expect(jEditor2Box.height).toBeGreaterThanOrEqual(300);
+    expect(jEditor1Box.y).toBeGreaterThan(jEditor0Box.y);
+    expect(jEditor2Box.y).toBeGreaterThan(jEditor1Box.y);
+    await expect(page.locator('#btn-journal-prompt-0')).toHaveCount(0);
+    await expect(page.locator('#btn-journal-prompt-next')).toHaveCount(0);
+
+    // Type in prompt 1 and stacked prompt 2 -> word count combines both
+    await page.locator('#editor-journal-content').fill('Focused writing session');
+    await page.locator('#editor-journal-content-1').scrollIntoViewIfNeeded();
+    await page.locator('#editor-journal-content-1').fill('Clear evening wind down');
+    await expect(page.locator('#journal-total-words')).toHaveText('7 words');
+
+    // Collapsible Title & Day strip toggles cleanly
+    await page.click('#btn-journal-title-toggle');
+    await page.fill('#input-journal-title', 'Full Canvas Day');
+    await page.click('#btn-journal-title-toggle');
+    await expect(page.locator('#journal-title-drawer')).toBeHidden();
+    await expect(page.locator('#btn-journal-title-toggle')).toContainText('Full Canvas Day');
+
+    // Exiting Write a Journal immediately restores header & #bottom-nav
+    await page.click('#btn-back-from-journal-to-activities');
+    await expect(appHeader).toBeVisible();
+    await expect(bottomNav).toBeVisible();
+
+    // 2. Book Chapter Continue Summary hides header & #bottom-nav, places #chapter-select in top bar, and gives >=300px editor
+    await page.click('#btn-back-from-journals-menu');
+    await page.click('#choice-books-summary');
+    await page.click('#btn-toggle-add-book');
+    await page.fill('#input-new-book-title', 'Make It Stick');
+    await page.click('#btn-save-new-book');
+    await page.click('#btn-choice-continue-summary');
+
+    await expect(appHeader).toBeHidden();
+    await expect(bottomNav).toBeHidden();
+    await assertNoHorizontalOverflow(page);
+    await expect(page.locator('#chapter-select')).toBeVisible();
+
+    const chEditorBox = await page.locator('#editor-chapter-content').boundingBox();
+    expect(chEditorBox).not.toBeNull();
+    expect(chEditorBox.height).toBeGreaterThanOrEqual(300);
+
+    await page.fill('#input-chapter-title', 'Chapter 1: Learning Is Misunderstood');
+    await page.locator('#editor-chapter-content').fill('Retrieval practice beats passive rereading.');
+    await expect(page.locator('#chapter-word-count')).toHaveText('5 words');
+    await page.click('#btn-save-chapter');
+    await expect(page.locator('#btn-save-existing-chapter')).toBeVisible({ timeout: 3000 });
+
+    // Switching to Read All Chapters immediately restores header & #bottom-nav
+    await page.click('#btn-shortcut-read-all');
+    await expect(page.locator('#book-reader-card')).toBeVisible();
+    await expect(appHeader).toBeVisible();
+    await expect(bottomNav).toBeVisible();
+
+    // 3. Dark mode + Desktop (1024x768): verify stacked canvas centered max-w-2xl & zero horizontal overflow
+    await page.click('button[data-tab="settings"]');
+    await page.click('#theme-option-dark');
+    await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.click('button[data-tab="activities"]');
+    await page.click('#choice-journals');
+    await page.click('#btn-choice-write-journal');
+
+    await expect(appHeader).toBeHidden();
+    await expect(bottomNav).toBeHidden();
+    await assertNoHorizontalOverflow(page);
+
+    const desktopEditorBox = await page.locator('#editor-journal-content').boundingBox();
+    expect(desktopEditorBox).not.toBeNull();
+    expect(desktopEditorBox.width).toBeLessThanOrEqual(674);
+    expect(desktopEditorBox.height).toBeGreaterThanOrEqual(300);
+
+    const desktopEditor1Box = await page.locator('#editor-journal-content-1').boundingBox();
+    expect(desktopEditor1Box).not.toBeNull();
+    expect(desktopEditor1Box.y).toBeGreaterThan(desktopEditorBox.y);
   });
 });

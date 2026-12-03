@@ -5,21 +5,12 @@
  * and compilation/decompilation logic for Activities tab.
  */
 
+export { LIST_BULLET_SVG, LIST_NUMBER_SVG } from './writing-canvas.js';
+import { createWritingFormatToolbar } from './writing-canvas.js';
+
 export const CHEVRON_LEFT_SVG = `
 <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
   <path d="M15 19l-7-7 7-7" />
-</svg>
-`.trim();
-
-export const LIST_BULLET_SVG = `
-<svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-  <path d="M4 6h.01M4 12h.01M4 18h.01M8 6h12M8 12h12M8 18h12" />
-</svg>
-`.trim();
-
-export const LIST_NUMBER_SVG = `
-<svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-  <path d="M4 6h1v4m-1 0h2m-2 4h2a1 1 0 011 1v1a1 1 0 01-1 1h-2v2h3M10 6h10M10 12h10M10 18h10" />
 </svg>
 `.trim();
 
@@ -356,55 +347,66 @@ function buildJournalDayTrigger({ bar, targetDay, minDay, maxDay, onChangeDay })
 }
 
 /**
- * Builds the compact secondary Day metadata strip for Write a Journal and Edit Journal.
+ * Builds the compact secondary Title & Day metadata strip for Write a Journal and Edit Journal.
  */
 function createJournalDayMetaBar({
+  title = '',
   showDatePicker = false,
   targetDay = '',
   minDay = '',
   maxDay = '',
   formattedDay = '',
   onChangeDay,
+  onToggleTitle,
 }) {
   const bar = document.createElement('div');
   bar.id = 'journal-day-meta';
   bar.className =
-    'journal-day-meta relative flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-1 py-1 text-xs text-[#68655F] dark:text-[#A39E93]';
+    'journal-day-meta relative flex items-center justify-between gap-2 px-3 py-1 border-b border-[#E6E4DF]/70 dark:border-[#33302C]/70 text-xs text-[#68655F] dark:text-[#A39E93] shrink-0';
 
-  const labelGroup = document.createElement('div');
-  labelGroup.className = 'inline-flex items-center gap-1.5 shrink-0';
+  const titleToggleBtn = document.createElement('button');
+  titleToggleBtn.type = 'button';
+  titleToggleBtn.id = 'btn-journal-title-toggle';
+  titleToggleBtn.setAttribute('aria-expanded', 'false');
+  titleToggleBtn.setAttribute('aria-controls', 'journal-title-drawer');
+  titleToggleBtn.className =
+    'min-h-[44px] min-w-[44px] flex-1 min-w-0 inline-flex items-center gap-1.5 px-2 py-1.5 -ml-1 rounded-lg text-left hover:bg-[#EFECE6]/70 dark:hover:bg-[#2C2926]/70 transition-colors cursor-pointer';
 
-  const iconWrap = document.createElement('span');
-  iconWrap.className = 'inline-flex items-center text-[#9E4B4B] dark:text-[#D99191]';
-  iconWrap.innerHTML = CALENDAR_SVG;
-  labelGroup.appendChild(iconWrap);
+  const titleToggleText = document.createElement('span');
+  titleToggleText.id = 'journal-title-toggle-text';
+  const trimmedTitle = String(title || '').trim();
+  titleToggleText.className = trimmedTitle
+    ? 'text-xs sm:text-sm font-serif font-semibold text-[#1C1B18] dark:text-[#F4F1EA] truncate'
+    : 'text-xs font-serif text-[#68655F] dark:text-[#A39E93] truncate';
+  titleToggleText.textContent = trimmedTitle || 'Add title…';
 
-  const dayLabel = document.createElement(showDatePicker ? 'label' : 'span');
-  dayLabel.className = 'text-xs font-mono font-medium text-[#68655F] dark:text-[#A39E93]';
-  dayLabel.textContent = 'Journal Day';
+  const titleChevron = document.createElement('span');
+  titleChevron.className = 'inline-flex items-center text-[#68655F] dark:text-[#A39E93] shrink-0';
+  titleChevron.innerHTML = CHEVRON_DOWN_SVG;
+
+  titleToggleBtn.appendChild(titleToggleText);
+  titleToggleBtn.appendChild(titleChevron);
+  titleToggleBtn.addEventListener('click', () => onToggleTitle?.());
+
+  bar.appendChild(titleToggleBtn);
+
   if (showDatePicker) {
-    dayLabel.setAttribute('for', 'btn-journal-day-picker');
-  }
-  labelGroup.appendChild(dayLabel);
-
-  let rightEl;
-  if (showDatePicker) {
-    rightEl = buildJournalDayTrigger({ bar, targetDay, minDay, maxDay, onChangeDay });
-  } else {
-    rightEl = document.createElement('time');
+    const rightPicker = buildJournalDayTrigger({ bar, targetDay, minDay, maxDay, onChangeDay });
+    bar.appendChild(rightPicker);
+  } else if (formattedDay) {
+    const rightEl = document.createElement('time');
     rightEl.id = 'journal-edit-day-value';
     if (targetDay) rightEl.setAttribute('datetime', targetDay);
-    rightEl.className = 'text-xs font-mono font-medium text-[#1C1B18] dark:text-[#F4F1EA]';
+    rightEl.className = 'text-xs font-mono font-medium text-[#1C1B18] dark:text-[#F4F1EA] px-2 shrink-0';
     rightEl.textContent = formattedDay;
+    bar.appendChild(rightEl);
   }
 
-  bar.appendChild(labelGroup);
-  bar.appendChild(rightEl);
-  return bar;
+  return { bar, titleToggleBtn, titleToggleText };
 }
 
 /**
- * Renders the Prompt Cards Stack (Variant A) journaling workspace.
+ * Renders the full-page Variant C Prompt Canvas journaling workspace.
  */
 export function renderPromptCardsJournal({
   prompts,
@@ -426,18 +428,19 @@ export function renderPromptCardsJournal({
   onDone,
 }) {
   const container = document.createElement('div');
-  container.className = 'flex flex-col gap-4 animate-in fade-in duration-150 pb-24';
+  container.className =
+    'flex flex-col flex-1 min-h-0 h-full w-full max-w-2xl mx-auto bg-[#FFFFFF] dark:bg-[#22201E] sm:border-x border-[#E6E4DF] dark:border-[#33302C] animate-in fade-in duration-150';
 
-  // 1. Top Navigation & Stats Bar
+  // Row 1: Slim Top Bar
   const topBar = document.createElement('div');
   topBar.className =
-    'flex flex-wrap items-center justify-between pb-3 border-b border-[#E6E4DF] dark:border-[#33302C] gap-2';
+    'flex items-center justify-between gap-2 px-3 py-1.5 border-b border-[#E6E4DF] dark:border-[#33302C] bg-[#F6F5F2]/80 dark:bg-[#161514]/80 shrink-0';
 
   const backBtn = document.createElement('button');
   backBtn.type = 'button';
   backBtn.id = 'btn-back-from-journal-to-activities';
   backBtn.className =
-    'min-h-[44px] min-w-[44px] inline-flex items-center gap-1.5 px-3 py-2 -ml-2 rounded-lg text-xs font-semibold text-[#68655F] dark:text-[#A39E93] hover:text-[#C86D51] dark:hover:text-[#D97E63] hover:bg-[#EFECE6] dark:hover:bg-[#2C2926] active:scale-95 transition-all cursor-pointer tactile-spring';
+    'min-h-[44px] min-w-[44px] inline-flex items-center gap-1.5 px-2.5 py-2 -ml-1 rounded-lg text-xs font-semibold text-[#68655F] dark:text-[#A39E93] hover:text-[#C86D51] dark:hover:text-[#D97E63] hover:bg-[#EFECE6] dark:hover:bg-[#2C2926] active:scale-95 transition-all cursor-pointer tactile-spring';
   const backIconWrap = document.createElement('span');
   backIconWrap.innerHTML = CHEVRON_LEFT_SVG;
   const backTextSpan = document.createElement('span');
@@ -447,33 +450,28 @@ export function renderPromptCardsJournal({
   backBtn.addEventListener('click', onBack);
 
   const rightActions = document.createElement('div');
-  rightActions.className = 'flex items-center gap-2';
-
-  const wordBadge = document.createElement('span');
-  wordBadge.id = 'journal-total-words';
-  wordBadge.className = 'font-mono text-xs text-[#68655F] dark:text-[#A39E93] px-2';
-  wordBadge.textContent = `${computeWordCount(answers)} words`;
+  rightActions.className = 'flex items-center gap-2 shrink-0';
 
   const statusBadge = document.createElement('span');
   statusBadge.id = 'journal-status';
   statusBadge.className =
     'badge-rose inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-mono font-medium';
   statusBadge.textContent = status || 'Saved';
-
-  rightActions.appendChild(wordBadge);
   rightActions.appendChild(statusBadge);
 
   if (showCustomizeButton) {
     const customizeBtn = document.createElement('button');
     customizeBtn.type = 'button';
     customizeBtn.id = 'btn-customize-prompts';
+    customizeBtn.setAttribute('aria-label', 'Customize Prompts');
+    customizeBtn.title = 'Customize Prompts';
     customizeBtn.className =
-      'btn-secondary-surface min-h-[44px] min-w-[44px] inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-mono font-semibold border border-[#E6E4DF] dark:border-[#33302C] text-[#68655F] dark:text-[#A39E93] hover:text-[#C86D51] hover:border-[#C86D51] active:scale-95 transition cursor-pointer tactile-spring';
+      'btn-secondary-surface min-h-[44px] min-w-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-mono font-semibold border border-[#E6E4DF] dark:border-[#33302C] text-[#68655F] dark:text-[#A39E93] hover:text-[#C86D51] hover:border-[#C86D51] active:scale-95 transition cursor-pointer tactile-spring';
     customizeBtn.innerHTML = `
       <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
         <path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
       </svg>
-      <span>Customize Prompts</span>
+      <span class="hidden min-[380px]:inline">Customize</span>
     `;
     customizeBtn.addEventListener('click', onOpenCustomizeModal);
     rightActions.appendChild(customizeBtn);
@@ -483,9 +481,32 @@ export function renderPromptCardsJournal({
   topBar.appendChild(rightActions);
   container.appendChild(topBar);
 
-  // 1a. Optional Journal Entry Title Input (with dynamic Day fallback placeholder)
-  const titleWrap = document.createElement('div');
-  titleWrap.className = 'flex flex-col';
+  // Row 2: Compact Collapsible Title & Day Strip + Title Drawer
+  let titleExpanded = false;
+  const titleDrawer = document.createElement('div');
+  titleDrawer.id = 'journal-title-drawer';
+  titleDrawer.className = 'hidden px-3.5 py-2.5 border-b border-[#E6E4DF] dark:border-[#33302C] bg-[#F6F5F2]/50 dark:bg-[#161514]/50 shrink-0';
+
+  const { bar: dayMetaBar, titleToggleBtn, titleToggleText } = createJournalDayMetaBar({
+    title,
+    showDatePicker,
+    targetDay,
+    minDay,
+    maxDay,
+    formattedDay: dateSubtitle,
+    onChangeDay,
+    onToggleTitle: () => {
+      titleExpanded = !titleExpanded;
+      titleToggleBtn.setAttribute('aria-expanded', titleExpanded ? 'true' : 'false');
+      if (titleExpanded) {
+        titleDrawer.classList.remove('hidden');
+        setTimeout(() => titleInput.focus?.(), 0);
+      } else {
+        titleDrawer.classList.add('hidden');
+      }
+    },
+  });
+  container.appendChild(dayMetaBar);
 
   const titleLabel = document.createElement('label');
   titleLabel.setAttribute('for', 'input-journal-title');
@@ -504,30 +525,21 @@ export function renderPromptCardsJournal({
   titleInput.setAttribute('placeholder', placeholderText);
   titleInput.style.fontSize = '16px';
   titleInput.className =
-    'journal-title-input w-full min-h-[44px] min-w-[44px] px-3.5 py-2.5 text-base font-serif font-semibold rounded-lg border border-[#E6E4DF] dark:border-[#33302C] bg-[#FFFFFF] dark:bg-[#22201E] text-[#1C1B18] dark:text-[#F4F1EA] placeholder-[#68655F]/80 dark:placeholder-[#A39E93]/80 focus:outline-none focus:ring-2 focus:ring-[#B56565] dark:focus:ring-[#C67878] focus:border-[#B56565] dark:focus:border-[#C67878] transition-colors';
+    'journal-title-input w-full min-h-[44px] min-w-[44px] px-3 py-2 text-base font-serif font-semibold rounded-lg border border-[#E6E4DF] dark:border-[#33302C] bg-[#FFFFFF] dark:bg-[#22201E] text-[#1C1B18] dark:text-[#F4F1EA] placeholder-[#68655F]/80 dark:placeholder-[#A39E93]/80 focus:outline-none focus:ring-2 focus:ring-[#B56565] dark:focus:ring-[#C67878] focus:border-[#B56565] dark:focus:border-[#C67878] transition-colors';
   titleInput.addEventListener('input', () => {
+    const trimmed = titleInput.value.trim();
+    titleToggleText.textContent = trimmed || 'Add title…';
+    titleToggleText.className = trimmed
+      ? 'text-xs sm:text-sm font-serif font-semibold text-[#1C1B18] dark:text-[#F4F1EA] truncate'
+      : 'text-xs font-serif text-[#68655F] dark:text-[#A39E93] truncate';
     onUpdateTitle?.(titleInput.value);
   });
 
-  titleWrap.appendChild(titleLabel);
-  titleWrap.appendChild(titleInput);
-  container.appendChild(titleWrap);
+  titleDrawer.appendChild(titleLabel);
+  titleDrawer.appendChild(titleInput);
+  container.appendChild(titleDrawer);
 
-  // 1b. Compact Day Metadata Bar (Write a Journal & Edit Journal)
-  if (showDatePicker || dateSubtitle) {
-    container.appendChild(
-      createJournalDayMetaBar({
-        showDatePicker,
-        targetDay,
-        minDay,
-        maxDay,
-        formattedDay: dateSubtitle,
-        onChangeDay,
-      })
-    );
-  }
-
-  // 2. Question Prompt Cards (active prompts + any archived prompts that already have saved answers)
+  // Active prompts + archived prompts that already have saved answers
   const visiblePrompts = [...prompts]
     .filter((p) => {
       if (!p.archived) return true;
@@ -535,123 +547,126 @@ export function renderPromptCardsJournal({
     })
     .sort((a, b) => a.order - b.order);
 
-  visiblePrompts.forEach((p, idx) => {
-    const card = document.createElement('div');
-    card.className =
-      'editorial-card flex flex-col gap-3 p-4 sm:p-5 bg-[#FFFFFF] dark:bg-[#22201E] border-[#E6E4DF] dark:border-[#33302C] shadow-none hover:border-[#68655F] dark:hover:border-[#A39E93] transition';
+  // Row 3: Scrollable Document Body with Vertically Stacked Edge-to-Edge Prompt Sections
+  const promptsScroll = document.createElement('div');
+  promptsScroll.id = 'journal-prompts-scroll';
+  promptsScroll.className =
+    'flex-1 min-h-0 overflow-y-auto overscroll-contain divide-y divide-[#E6E4DF] dark:divide-[#33302C]';
 
-    // Card Header
-    const cardHeader = document.createElement('div');
-    cardHeader.className = 'flex items-center justify-between gap-2';
+  let activePromptRef = null;
+  let wordCountEl = null;
 
-    const promptTitleWrap = document.createElement('div');
-    promptTitleWrap.className = 'flex items-center gap-2.5 flex-wrap';
-
-    const numBadge = document.createElement('span');
-    numBadge.className =
-      'w-6 h-6 rounded-md badge-rose text-xs font-mono font-bold flex items-center justify-center shrink-0';
-    numBadge.textContent = String(idx + 1);
-
-    const questionTitle = document.createElement('h3');
-    questionTitle.className =
-      'text-sm font-serif font-semibold text-[#1C1B18] dark:text-[#F4F1EA] leading-snug';
-    questionTitle.textContent = p.prompt;
-
-    promptTitleWrap.appendChild(numBadge);
-    promptTitleWrap.appendChild(questionTitle);
-
-    if (p.archived) {
-      const archivedBadge = document.createElement('span');
-      archivedBadge.className =
-        'px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-[#EFECE6] dark:bg-[#2C2926] text-[#68655F] dark:text-[#A39E93]';
-      archivedBadge.textContent = 'Archived prompt';
-      promptTitleWrap.appendChild(archivedBadge);
+  function syncPromptAnswers(promptObj, editorEl) {
+    if (!promptObj || !editorEl) return;
+    answers[promptObj.id] = editorEl.innerHTML;
+    if (wordCountEl) {
+      wordCountEl.textContent = `${computeWordCount(answers)} words`;
     }
-
-    // Card Toolbar (bullets / numbers) meeting touch target min-h-[44px]
-    const toolbar = document.createElement('div');
-    toolbar.className = 'flex items-center gap-1.5';
-
-    const bulletBtn = document.createElement('button');
-    bulletBtn.type = 'button';
-    bulletBtn.id = idx === 0 ? 'btn-journal-bullet' : `btn-journal-bullet-${idx}`;
-    bulletBtn.title = 'Bullet list';
-    bulletBtn.className =
-      'btn-secondary-surface min-h-[44px] min-w-[44px] px-3 py-2 rounded-lg text-xs font-mono font-semibold border border-[#E6E4DF] dark:border-[#33302C] text-[#68655F] dark:text-[#A39E93] hover:text-[#B56565] hover:border-[#B56565] transition cursor-pointer inline-flex items-center gap-1 active:scale-95 tactile-spring';
-    bulletBtn.innerHTML = `${LIST_BULLET_SVG} <span class="hidden sm:inline">Bullet</span>`;
-
-    const numberBtn = document.createElement('button');
-    numberBtn.type = 'button';
-    numberBtn.id = idx === 0 ? 'btn-journal-number' : `btn-journal-number-${idx}`;
-    numberBtn.title = 'Numbered list';
-    numberBtn.className =
-      'btn-secondary-surface min-h-[44px] min-w-[44px] px-3 py-2 rounded-lg text-xs font-mono font-semibold border border-[#E6E4DF] dark:border-[#33302C] text-[#68655F] dark:text-[#A39E93] hover:text-[#B56565] hover:border-[#B56565] transition cursor-pointer inline-flex items-center gap-1 active:scale-95 tactile-spring';
-    numberBtn.innerHTML = `${LIST_NUMBER_SVG} <span class="hidden sm:inline">Numbered</span>`;
-
-    toolbar.appendChild(bulletBtn);
-    toolbar.appendChild(numberBtn);
-    cardHeader.appendChild(promptTitleWrap);
-    cardHeader.appendChild(toolbar);
-    card.appendChild(cardHeader);
-
-    // Editor Area with font-size >= 16px (text-base) on mobile to prevent iOS Safari auto-zoom
-    const editor = document.createElement('div');
-    editor.id = idx === 0 ? 'editor-journal-content' : `editor-journal-content-${idx}`;
-    editor.setAttribute('contenteditable', 'true');
-    editor.setAttribute('role', 'textbox');
-    editor.setAttribute('aria-multiline', 'true');
-    editor.setAttribute('aria-label', p.prompt);
-    editor.className =
-      'rich-editor w-full min-h-[96px] p-3 text-base sm:text-sm rounded-lg border border-[#E6E4DF] dark:border-[#33302C] bg-[#F6F5F2] dark:bg-[#161514] text-[#1C1B18] dark:text-[#F4F1EA] focus:outline-none focus:ring-2 focus:ring-[#B56565] focus:bg-white dark:focus:bg-[#161514] transition leading-relaxed outline-none [&_ol]:list-decimal [&_ol]:list-outside [&_ol]:pl-6 [&_ol]:my-1.5 [&_ul]:list-disc [&_ul]:list-outside [&_ul]:pl-6 [&_ul]:my-1.5 [&_p]:my-1';
-    editor.innerHTML = answers[p.id] || '';
-
-    // Connect editor events
-    editor.addEventListener('input', () => {
-      answers[p.id] = editor.innerHTML;
-      wordBadge.textContent = `${computeWordCount(answers)} words`;
-      onUpdateAnswers();
-    });
-
-    bulletBtn.addEventListener('click', (e) => {
-      e.preventDefault();
-      editor.focus();
-      if (typeof document !== 'undefined' && typeof document.execCommand === 'function') {
-        document.execCommand('insertUnorderedList', false, null);
-      }
-      answers[p.id] = editor.innerHTML;
-      onUpdateAnswers();
-    });
-
-    numberBtn.addEventListener('click', (e) => {
-      e.preventDefault();
-      editor.focus();
-      if (typeof document !== 'undefined' && typeof document.execCommand === 'function') {
-        document.execCommand('insertOrderedList', false, null);
-      }
-      answers[p.id] = editor.innerHTML;
-      onUpdateAnswers();
-    });
-
-    card.appendChild(editor);
-    container.appendChild(card);
-  });
-
-  if (typeof onDone === 'function') {
-    const footer = document.createElement('div');
-    footer.className = 'pt-2 flex justify-end';
-
-    const doneBtn = document.createElement('button');
-    doneBtn.type = 'button';
-    doneBtn.id = 'btn-journal-done';
-    doneBtn.className =
-      'min-h-[44px] min-w-[44px] w-full sm:w-auto inline-flex items-center justify-center px-6 py-2.5 rounded-lg text-sm font-semibold bg-[#9E4B4B] text-[#FAF8F5] hover:opacity-90 active:scale-95 transition cursor-pointer tactile-spring focus:outline-none focus:ring-2 focus:ring-[#B56565] dark:focus:ring-[#C67878]';
-    doneBtn.textContent = 'Done';
-    doneBtn.addEventListener('click', onDone);
-
-    footer.appendChild(doneBtn);
-    container.appendChild(footer);
+    onUpdateAnswers?.();
   }
 
+  function applyFormatToActiveEditor(command) {
+    if (!activePromptRef) return;
+    const { prompt: promptObj, editor: editorEl } = activePromptRef;
+    editorEl.focus?.();
+    if (typeof document !== 'undefined' && typeof document.execCommand === 'function') {
+      document.execCommand(command, false, null);
+    }
+    syncPromptAnswers(promptObj, editorEl);
+  }
+
+  if (visiblePrompts.length === 0) {
+    const emptyState = document.createElement('div');
+    emptyState.className = 'px-4 py-8 text-sm text-[#68655F] dark:text-[#A39E93] text-center';
+    emptyState.textContent = 'No active prompts';
+    promptsScroll.appendChild(emptyState);
+  } else {
+    visiblePrompts.forEach((p, idx) => {
+      const section = document.createElement('section');
+      section.className = 'journal-prompt-section flex flex-col px-4 py-4';
+      section.setAttribute('data-prompt-id', p.id);
+
+      const headRow = document.createElement('div');
+      headRow.className = 'flex items-center gap-2.5 flex-wrap pb-2';
+
+      const numBadge = document.createElement('span');
+      numBadge.className =
+        'w-6 h-6 rounded-md badge-rose text-xs font-mono font-bold flex items-center justify-center shrink-0';
+      numBadge.textContent = String(idx + 1);
+
+      const questionTitle = document.createElement('h3');
+      questionTitle.className =
+        'text-base font-serif font-semibold text-[#1C1B18] dark:text-[#F4F1EA] leading-snug';
+      questionTitle.textContent = p.prompt;
+
+      headRow.appendChild(numBadge);
+      headRow.appendChild(questionTitle);
+
+      if (p.archived) {
+        const archivedBadge = document.createElement('span');
+        archivedBadge.className =
+          'px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-[#EFECE6] dark:bg-[#2C2926] text-[#68655F] dark:text-[#A39E93] shrink-0';
+        archivedBadge.textContent = 'Archived prompt';
+        headRow.appendChild(archivedBadge);
+      }
+
+      const editor = document.createElement('div');
+      editor.id = idx === 0 ? 'editor-journal-content' : `editor-journal-content-${idx}`;
+      editor.setAttribute('contenteditable', 'true');
+      editor.setAttribute('role', 'textbox');
+      editor.setAttribute('aria-multiline', 'true');
+      editor.setAttribute('aria-label', p.prompt);
+      editor.setAttribute('data-prompt-id', p.id);
+      editor.style.fontSize = '16px';
+      editor.className =
+        'rich-editor w-full min-h-[42dvh] py-1 text-base bg-transparent text-[#1C1B18] dark:text-[#F4F1EA] focus:outline-none leading-relaxed [&_ol]:list-decimal [&_ol]:list-outside [&_ol]:pl-6 [&_ol]:my-1.5 [&_ul]:list-disc [&_ul]:list-outside [&_ul]:pl-6 [&_ul]:my-1.5 [&_p]:my-1.5';
+      editor.innerHTML = answers[p.id] || '';
+
+      const setActiveRef = () => {
+        activePromptRef = { prompt: p, editor };
+      };
+      if (idx === 0) {
+        setActiveRef();
+      }
+
+      editor.addEventListener('focus', setActiveRef);
+      editor.addEventListener('pointerdown', setActiveRef);
+      editor.addEventListener('input', () => {
+        setActiveRef();
+        syncPromptAnswers(p, editor);
+      });
+
+      section.appendChild(headRow);
+      section.appendChild(editor);
+      promptsScroll.appendChild(section);
+    });
+  }
+
+  container.appendChild(promptsScroll);
+
+  // Row 4: Sticky Bottom Formatting Toolbar
+  const toolbarResult = createWritingFormatToolbar({
+    accent: 'rose',
+    bulletId: 'btn-journal-bullet',
+    numberId: 'btn-journal-number',
+    wordCountId: 'journal-total-words',
+    wordCountText: `${computeWordCount(answers)} words`,
+    primaryAction:
+      typeof onDone === 'function'
+        ? {
+            id: 'btn-journal-done',
+            label: 'Done',
+            className:
+              'min-h-[44px] min-w-[44px] px-5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-[#9E4B4B] text-[#FAF8F5] hover:opacity-90 active:scale-95 transition cursor-pointer tactile-spring whitespace-nowrap focus:outline-none focus:ring-2 focus:ring-[#B56565] dark:focus:ring-[#C67878]',
+            onClick: onDone,
+          }
+        : undefined,
+    onBullet: () => applyFormatToActiveEditor('insertUnorderedList'),
+    onNumber: () => applyFormatToActiveEditor('insertOrderedList'),
+  });
+  wordCountEl = toolbarResult.wordCountEl;
+
+  container.appendChild(toolbarResult.bar);
   return container;
 }
 

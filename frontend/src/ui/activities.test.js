@@ -18,6 +18,7 @@ describe('ui/activities.js UI view - Choice Hub & Books Summary', () => {
 
     shellModule = {
       navigate: vi.fn(),
+      setWritingFocusMode: vi.fn(),
       showToast: vi.fn(),
     };
     vi.doMock('./shell.js', () => shellModule);
@@ -162,18 +163,31 @@ describe('ui/activities.js UI view - Choice Hub & Books Summary', () => {
     const journalView = root.querySelector('#journal-view');
     expect(journalView).not.toBeNull();
 
-    // All 3 default prompt cards are present
+    // All 3 default prompt sections stack simultaneously in #journal-prompts-scroll without 1/2/3 stepper controls
+    expect(root.querySelector('#btn-journal-prompt-0')).toBeNull();
+    expect(root.querySelector('#btn-journal-prompt-prev')).toBeNull();
+    expect(root.querySelector('#btn-journal-prompt-next')).toBeNull();
+
+    const scrollWrap = root.querySelector('#journal-prompts-scroll');
+    expect(scrollWrap).not.toBeNull();
+    const sections = root.querySelectorAll('.journal-prompt-section');
+    expect(sections).toHaveLength(3);
+
     const editor0 = root.querySelector('#editor-journal-content');
     expect(editor0).not.toBeNull();
     expect(editor0.getAttribute('aria-label')).toBe('How was your day?');
+    expect(editor0.style.fontSize).toBe('16px');
+    expect(editor0.classList.contains('min-h-[42dvh]')).toBe(true);
 
     const editor1 = root.querySelector('#editor-journal-content-1');
     expect(editor1).not.toBeNull();
     expect(editor1.getAttribute('aria-label')).toBe('What went well today?');
+    expect(editor1.classList.contains('min-h-[42dvh]')).toBe(true);
 
     const editor2 = root.querySelector('#editor-journal-content-2');
     expect(editor2).not.toBeNull();
     expect(editor2.getAttribute('aria-label')).toBe('What could be improved?');
+    expect(editor2.classList.contains('min-h-[42dvh]')).toBe(true);
 
     // Additional notes card is not rendered
     expect(root.querySelector('#journal-notes-card')).toBeNull();
@@ -224,7 +238,7 @@ describe('ui/activities.js UI view - Choice Hub & Books Summary', () => {
 
     expect(wordBadge.textContent).toBe('5 words');
 
-    // Type in prompt 2
+    // Type directly in stacked prompt 2
     editor1.innerHTML = '<p>Finished the morning workout early</p>';
     editor1.dispatchEvent({ type: 'input' });
 
@@ -462,14 +476,15 @@ describe('ui/activities.js UI view - Choice Hub & Books Summary', () => {
     expect(metaBar.classList.contains('journal-day-meta')).toBe(true);
     expect(metaBar.classList.contains('editorial-card')).toBe(false);
 
-    const dateLabel = metaBar.querySelector('label');
-    expect(dateLabel).not.toBeNull();
-    expect(dateLabel.getAttribute('for')).toBe('btn-journal-day-picker');
-    expect(dateLabel.textContent).toBe('Journal Day');
+    const titleToggle = root.querySelector('#btn-journal-title-toggle');
+    expect(titleToggle).not.toBeNull();
+    expect(titleToggle.getAttribute('aria-expanded')).toBe('false');
+    expect(titleToggle.parentElement).toBe(metaBar);
 
     let dayTrigger = root.querySelector('#btn-journal-day-picker');
     expect(dayTrigger).not.toBeNull();
     expect(dayTrigger.type).toBe('button');
+    expect(dayTrigger.getAttribute('aria-label')).toBe('Journal Day');
     expect(dayTrigger.getAttribute('aria-haspopup')).toBe('dialog');
     expect(dayTrigger.getAttribute('aria-expanded')).toBe('false');
     expect(dayTrigger.textContent).toContain(formatShort(todayDay));
@@ -493,10 +508,21 @@ describe('ui/activities.js UI view - Choice Hub & Books Summary', () => {
         popover.querySelectorAll('.journal-calendar-day-btn').find((b) => b.dataset.day === dayStr) || null;
 
       let dayBtn = findDayBtn(targetDayStr);
-      if (!dayBtn && targetDayStr < todayDay) {
+      if (!dayBtn) {
         const prevMonthBtn = popover.querySelector('#btn-calendar-prev-month');
         if (prevMonthBtn && !prevMonthBtn.disabled) {
           prevMonthBtn.click();
+          dayBtn = findDayBtn(targetDayStr);
+        }
+      }
+      if (!dayBtn) {
+        const nextMonthBtn = popover.querySelector('#btn-calendar-next-month');
+        if (nextMonthBtn && !nextMonthBtn.disabled) {
+          nextMonthBtn.click();
+          dayBtn = findDayBtn(targetDayStr);
+        }
+        if (!dayBtn && nextMonthBtn && !nextMonthBtn.disabled) {
+          nextMonthBtn.click();
           dayBtn = findDayBtn(targetDayStr);
         }
       }
@@ -751,7 +777,7 @@ describe('ui/activities.js UI view - Choice Hub & Books Summary', () => {
 
     expect(root.querySelector('#btn-customize-prompts')).toBeNull();
 
-    // Archived prompt with saved answer MUST be rendered and editable
+    // Archived prompt with saved answer MUST be rendered and editable in stacked sections
     const archivedEditor = root.querySelector('#editor-journal-content-1');
     expect(archivedEditor).not.toBeNull();
     expect(archivedEditor.getAttribute('aria-label')).toBe('Legacy Evening Question?');
@@ -964,8 +990,20 @@ describe('ui/activities.js UI view - Choice Hub & Books Summary', () => {
     root.querySelector('#btn-choice-write-journal').click();
     await new Promise((r) => setTimeout(r, 15));
 
-    const titleInput = root.querySelector('#input-journal-title');
     const dayMeta = root.querySelector('#journal-day-meta');
+    const titleToggle = root.querySelector('#btn-journal-title-toggle');
+    const titleDrawer = root.querySelector('#journal-title-drawer');
+    const titleInput = root.querySelector('#input-journal-title');
+    expect(titleToggle).not.toBeNull();
+    expect(titleDrawer).not.toBeNull();
+    expect(titleDrawer.classList.contains('hidden')).toBe(true);
+    expect(root.querySelector('#btn-journal-day-picker')).not.toBeNull();
+
+    // Tapping toggle expands #journal-title-drawer containing #input-journal-title
+    titleToggle.click();
+    expect(titleToggle.getAttribute('aria-expanded')).toBe('true');
+    expect(titleDrawer.classList.contains('hidden')).toBe(false);
+
     expect(titleInput).not.toBeNull();
     expect(titleInput.tagName).toBe('INPUT');
     expect(titleInput.type).toBe('text');
@@ -978,24 +1016,31 @@ describe('ui/activities.js UI view - Choice Hub & Books Summary', () => {
     const titleLabel = root.querySelector('label');
     expect(titleLabel).not.toBeNull();
 
-    // Title input sits above #journal-day-meta inside the workspace children
+    // Collapsible #journal-title-drawer sits immediately beneath #journal-day-meta
     const workspace = dayMeta.parentElement;
-    const titleWrapIndex = workspace.children.indexOf(titleInput.parentElement);
     const dayMetaIndex = workspace.children.indexOf(dayMeta);
-    expect(titleWrapIndex).toBeGreaterThan(-1);
-    expect(dayMetaIndex).toBeGreaterThan(titleWrapIndex);
+    const titleDrawerIndex = workspace.children.indexOf(titleDrawer);
+    expect(dayMetaIndex).toBeGreaterThan(-1);
+    expect(titleDrawerIndex).toBeGreaterThan(dayMetaIndex);
 
-    // Typing title schedules autosave WITHOUT changing prompt word count
+    // Typing title schedules autosave & updates toggle summary WITHOUT changing prompt word count
     titleInput.value = '  Breakthrough Focus  ';
     titleInput.dispatchEvent({ type: 'input' });
+    expect(titleToggle.textContent).toContain('Breakthrough Focus');
     expect(root.querySelector('#journal-total-words').textContent).toBe('0 words');
 
-    // Switch Day immediately before 800ms debounce -> flushes title to todayDay and updates placeholder & value
+    // Switch Day directly via #btn-journal-day-picker -> flushes title to todayDay and updates placeholder & value
     root.querySelector('#btn-journal-day-picker').click();
-    const pastBtn = root
-      .querySelector('#journal-day-calendar-popover')
+    const pastPopover = root.querySelector('#journal-day-calendar-popover');
+    let pastBtn = pastPopover
       .querySelectorAll('.journal-calendar-day-btn')
       .find((b) => b.dataset.day === pastDay);
+    if (!pastBtn) {
+      pastPopover.querySelector('#btn-calendar-prev-month')?.click();
+      pastBtn = pastPopover
+        .querySelectorAll('.journal-calendar-day-btn')
+        .find((b) => b.dataset.day === pastDay);
+    }
     pastBtn.click();
     await new Promise((r) => setTimeout(r, 15));
 
@@ -1006,10 +1051,13 @@ describe('ui/activities.js UI view - Choice Hub & Books Summary', () => {
     const pastTitleInput = root.querySelector('#input-journal-title');
     expect(pastTitleInput.value).toBe('Existing Past Headline');
     expect(pastTitleInput.getAttribute('placeholder')).toBe(`Title (defaults to ${formatLong(pastDay)})`);
+    expect(root.querySelector('#btn-journal-title-toggle').textContent).toContain('Existing Past Headline');
 
-    // Clear title on pastDay -> debounced autosave persists title: ''
+    // Expand drawer & clear title on pastDay -> debounced autosave persists title: ''
+    root.querySelector('#btn-journal-title-toggle').click();
     pastTitleInput.value = '   ';
     pastTitleInput.dispatchEvent({ type: 'input' });
+    expect(root.querySelector('#btn-journal-title-toggle').textContent).toContain('Add title…');
     await new Promise((r) => setTimeout(r, 850));
 
     expect(repoModule.saveJournalEntry.mock.calls.at(-1)).toEqual([
@@ -1035,15 +1083,17 @@ describe('ui/activities.js UI view - Choice Hub & Books Summary', () => {
     expect(root.querySelector('#journal-reader-title').textContent).toBe(formatLong(pastDay));
     expect(root.querySelector('#journal-reader-day-subtitle')).toBeNull();
 
-    // Edit Journal also places #input-journal-title above #journal-day-meta with dynamic Day placeholder
+    // Edit Journal places direct Day display in #journal-day-meta with collapsible #journal-title-drawer beneath
     root.querySelector('#btn-edit-journal-entry').click();
     await new Promise((r) => setTimeout(r, 15));
     const editTitleInput = root.querySelector('#input-journal-title');
     const editDayMeta = root.querySelector('#journal-day-meta');
+    const editTitleDrawer = root.querySelector('#journal-title-drawer');
     expect(editTitleInput).not.toBeNull();
+    expect(root.querySelector('#journal-edit-day-value')).not.toBeNull();
     expect(editTitleInput.getAttribute('placeholder')).toBe(`Title (defaults to ${formatLong(pastDay)})`);
-    expect(editDayMeta.parentElement.children.indexOf(editTitleInput.parentElement)).toBeLessThan(
-      editDayMeta.parentElement.children.indexOf(editDayMeta)
+    expect(editDayMeta.parentElement.children.indexOf(editDayMeta)).toBeLessThan(
+      editDayMeta.parentElement.children.indexOf(editTitleDrawer)
     );
 
     // Add title back in Edit Journal and tap Done/Back immediately -> flushes and updates Entry Reader
@@ -1288,6 +1338,166 @@ describe('ui/activities.js UI view - Choice Hub & Books Summary', () => {
     expect(root.querySelector('#journal-read-view')).not.toBeNull();
     expect(root.querySelector('#journal-reader-title').textContent).toBe('Revised Edit Title');
     expect(root.querySelector('#journal-reader-card').textContent).toContain('Refined reflection content');
+
+    cleanup();
+  });
+
+  it('toggles setWritingFocusMode(true) in Write a Journal, Edit Journal, and Continue Summary and restores chrome on exit or unmount', async () => {
+    const pastDay = addDays(today(), -2);
+    repoModule._seedJournalEntry({
+      day: pastDay,
+      title: 'Past Reflection',
+      content: '<div class="journal-prompt-block" data-prompt-id="jp_day"><h3>How was your day?</h3><div class="journal-prompt-answer">Notes</div></div>',
+    });
+    await repoModule.addBook({ title: 'Deep Work', author: 'Cal Newport' });
+
+    const root = mockDoc.createElement('div');
+    const cleanup = mount(root);
+    await new Promise((r) => setTimeout(r, 15));
+
+    expect(shellModule.setWritingFocusMode).toHaveBeenLastCalledWith(false);
+
+    // 1. Write a Journal enables writing focus mode, Back restores it
+    root.querySelector('#choice-journals').click();
+    await new Promise((r) => setTimeout(r, 15));
+    expect(shellModule.setWritingFocusMode).toHaveBeenLastCalledWith(false);
+
+    root.querySelector('#btn-choice-write-journal').click();
+    await new Promise((r) => setTimeout(r, 15));
+    expect(shellModule.setWritingFocusMode).toHaveBeenLastCalledWith(true);
+
+    root.querySelector('#btn-back-from-journal-to-activities').click();
+    await new Promise((r) => setTimeout(r, 15));
+    expect(shellModule.setWritingFocusMode).toHaveBeenLastCalledWith(false);
+
+    // 2. Edit Journal enables writing focus mode, Back restores it
+    root.querySelector('#btn-choice-journal-history').click();
+    await new Promise((r) => setTimeout(r, 15));
+    root.querySelector('.journal-entry-item').click();
+    await new Promise((r) => setTimeout(r, 15));
+    root.querySelector('#btn-edit-journal-entry').click();
+    await new Promise((r) => setTimeout(r, 15));
+    expect(shellModule.setWritingFocusMode).toHaveBeenLastCalledWith(true);
+
+    root.querySelector('#btn-back-from-journal-to-activities').click();
+    await new Promise((r) => setTimeout(r, 15));
+    expect(shellModule.setWritingFocusMode).toHaveBeenLastCalledWith(false);
+
+    // Navigate back to Choice Hub
+    root.querySelector('#btn-back-from-journal-read').click();
+    await new Promise((r) => setTimeout(r, 15));
+    root.querySelector('#btn-back-from-journal-history').click();
+    await new Promise((r) => setTimeout(r, 15));
+    root.querySelector('#btn-back-from-journals-menu').click();
+    await new Promise((r) => setTimeout(r, 15));
+
+    // 3. Books Summary Continue Summary enables writing focus mode, Read All & unmount restore it
+    root.querySelector('#choice-books-summary').click();
+    await new Promise((r) => setTimeout(r, 15));
+    root.querySelector('.book-item-card').click();
+    await new Promise((r) => setTimeout(r, 15));
+    root.querySelector('#btn-choice-continue-summary').click();
+    await new Promise((r) => setTimeout(r, 15));
+    expect(shellModule.setWritingFocusMode).toHaveBeenLastCalledWith(true);
+
+    root.querySelector('#btn-shortcut-read-all').click();
+    await new Promise((r) => setTimeout(r, 15));
+    expect(shellModule.setWritingFocusMode).toHaveBeenLastCalledWith(false);
+
+    root.querySelector('#btn-shortcut-continue-summary').click();
+    await new Promise((r) => setTimeout(r, 15));
+    expect(shellModule.setWritingFocusMode).toHaveBeenLastCalledWith(true);
+
+    cleanup();
+    expect(shellModule.setWritingFocusMode).toHaveBeenLastCalledWith(false);
+  });
+
+  it('stacks all prompt sections with bottom formatting targeting focused prompt, and supports full-page Book Chapter editing', async () => {
+    const book = await repoModule.addBook({ title: 'Atomic Habits', author: 'James Clear' });
+
+    const root = mockDoc.createElement('div');
+    const cleanup = mount(root);
+    await new Promise((r) => setTimeout(r, 15));
+
+    // Stacked Journal sections & sticky bottom toolbar targeting focused editor
+    root.querySelector('#choice-journals').click();
+    await new Promise((r) => setTimeout(r, 15));
+    root.querySelector('#btn-choice-write-journal').click();
+    await new Promise((r) => setTimeout(r, 15));
+
+    expect(root.querySelector('#btn-journal-prompt-0')).toBeNull();
+    expect(root.querySelector('#btn-journal-prompt-prev')).toBeNull();
+    expect(root.querySelector('#btn-journal-prompt-next')).toBeNull();
+
+    const sections = root.querySelectorAll('.journal-prompt-section');
+    expect(sections).toHaveLength(3);
+
+    const editor0 = root.querySelector('#editor-journal-content');
+    const editor1 = root.querySelector('#editor-journal-content-1');
+    const editor2 = root.querySelector('#editor-journal-content-2');
+    expect(editor0.classList.contains('min-h-[42dvh]')).toBe(true);
+    expect(editor1.classList.contains('min-h-[42dvh]')).toBe(true);
+    expect(editor2.classList.contains('min-h-[42dvh]')).toBe(true);
+
+    // Focus prompt 2 editor and trigger bottom Bullet button -> targets editor1
+    const execSpy = vi.fn();
+    mockDoc.execCommand = execSpy;
+    const focus1Spy = vi.spyOn(editor1, 'focus');
+    editor1.dispatchEvent({ type: 'focus' });
+    editor1.innerHTML = '<ul><li>Focused list point</li></ul>';
+    root.querySelector('#btn-journal-bullet').click();
+    expect(focus1Spy).toHaveBeenCalledTimes(1);
+    expect(execSpy).toHaveBeenCalledWith('insertUnorderedList', false, null);
+    expect(root.querySelector('#journal-total-words').textContent).toBe('3 words');
+
+    editor0.innerHTML = '<p>Steady progress</p>';
+    editor0.dispatchEvent({ type: 'input' });
+    expect(root.querySelector('#journal-total-words').textContent).toBe('5 words');
+
+    root.querySelector('#btn-back-from-journal-to-activities').click();
+    await new Promise((r) => setTimeout(r, 15));
+    root.querySelector('#btn-back-from-journals-menu').click();
+    await new Promise((r) => setTimeout(r, 15));
+
+    // Book Chapter full-page canvas: save new chapter, then edit existing chapter
+    root.querySelector('#choice-books-summary').click();
+    await new Promise((r) => setTimeout(r, 15));
+    root.querySelector('.book-item-card').click();
+    await new Promise((r) => setTimeout(r, 15));
+    root.querySelector('#btn-choice-continue-summary').click();
+    await new Promise((r) => setTimeout(r, 15));
+
+    const chTitleInput = root.querySelector('#input-chapter-title');
+    const chEditor = root.querySelector('#editor-chapter-content');
+    expect(chTitleInput.style.fontSize).toBe('16px');
+    expect(chEditor.style.fontSize).toBe('16px');
+    expect(root.querySelector('#btn-chapter-bullet')).not.toBeNull();
+    expect(root.querySelector('#btn-chapter-number')).not.toBeNull();
+
+    chTitleInput.value = 'Chapter 1: Identity Habits';
+    chEditor.innerHTML = '<p>Every action is a vote</p>';
+    chEditor.dispatchEvent({ type: 'input' });
+    expect(root.querySelector('#chapter-word-count').textContent).toBe('5 words');
+
+    root.querySelector('#btn-save-chapter').click();
+    await new Promise((r) => setTimeout(r, 15));
+
+    // Transitions to editing the newly created chapter with Save Changes button
+    const saveExistingBtn = root.querySelector('#btn-save-existing-chapter');
+    expect(saveExistingBtn).not.toBeNull();
+    const editTitle = root.querySelector('#input-chapter-title');
+    editTitle.value = 'Chapter 1: Identity Revised';
+    editTitle.dispatchEvent({ type: 'input' });
+    saveExistingBtn.click();
+    await new Promise((r) => setTimeout(r, 15));
+
+    expect(repoModule.saveBookChapter).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        bookId: book.id,
+        title: 'Chapter 1: Identity Revised',
+        content: 'Every action is a vote',
+      })
+    );
 
     cleanup();
   });

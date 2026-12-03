@@ -24,8 +24,6 @@ import {
 } from '../data/repo.js';
 import {
   CHEVRON_LEFT_SVG,
-  LIST_BULLET_SVG,
-  LIST_NUMBER_SVG,
   DEFAULT_JOURNAL_PROMPTS,
   JOURNAL_SUBVIEW,
   loadJournalPrompts,
@@ -43,7 +41,8 @@ import {
   renderJournalReaderView,
 } from './journal-history.js';
 import { addDays, formatLong, today } from '../domain/day.js';
-import { navigate, showToast } from './shell.js';
+import { navigate, setWritingFocusMode, showToast } from './shell.js';
+import { createWritingFormatToolbar } from './writing-canvas.js';
 import { isBlank, htmlToText, htmlToMarkdownText } from '../domain/text.js';
 import {
   isJournalEntryWritten,
@@ -158,6 +157,7 @@ export function mount(rootEl) {
   let debounceTimer = null;
 
   const JOURNAL_SUBVIEW_PARAMS = ['subview', 'view'];
+  const WRITING_VIEWS = new Set(['journal', 'journal-edit', 'book-edit']);
 
   // View state: 'home' | 'journals-menu' | 'journal' | 'journal-history' | 'journal-read' | 'journal-edit' | 'books-list' | 'book-menu' | 'book-edit' | 'book-read'
   let currentView = 'home';
@@ -297,6 +297,11 @@ export function mount(rootEl) {
     }
 
     if (!isMounted || token !== renderToken) return;
+    const isWritingView = WRITING_VIEWS.has(currentView);
+    setWritingFocusMode?.(isWritingView);
+    container.className = isWritingView
+      ? 'activities-view activities-writing-mode flex flex-col flex-1 min-h-0 h-full w-full'
+      : 'activities-view flex flex-col gap-6 max-w-lg mx-auto w-full pb-20 pt-2 px-4';
     container.innerHTML = '';
     if (contentEl) {
       container.appendChild(contentEl);
@@ -783,102 +788,55 @@ export function mount(rootEl) {
     return wrap;
   }
 
-  // --- 4. Continue Summary View (Editor with Chapter Dropdown) ---
+  // --- 4. Continue Summary View (Full-Page Writing Canvas with Chapter Dropdown) ---
   async function renderBookEditView() {
     const wrap = document.createElement('div');
     wrap.id = 'book-edit-view';
-    wrap.className = 'flex flex-col gap-4 animate-in fade-in duration-150';
+    wrap.className =
+      'flex flex-col flex-1 min-h-0 h-full w-full max-w-2xl mx-auto bg-[#FFFFFF] dark:bg-[#22201E] sm:border-x border-[#E6E4DF] dark:border-[#33302C] animate-in fade-in duration-150';
 
     const book = await getBook(selectedBookId);
     if (!book) {
       currentView = 'books-list';
+      setWritingFocusMode?.(false);
+      container.className = 'activities-view flex flex-col gap-6 max-w-lg mx-auto w-full pb-20 pt-2 px-4';
       return renderBooksListView();
     }
     const chapters = await listBookChapters(book.id);
     const sortedChapters = [...chapters].reverse();
 
+    // 1. Slim Top Bar: Back, Compact Chapter Dropdown, Read
     const backBar = document.createElement('div');
-    backBar.className = 'flex items-center justify-between pb-2 border-b border-[#E6E4DF] dark:border-[#33302C]';
+    backBar.className =
+      'flex items-center justify-between gap-2 px-3 py-1.5 border-b border-[#E6E4DF] dark:border-[#33302C] bg-[#F6F5F2]/80 dark:bg-[#161514]/80 shrink-0';
 
     const backBtn = document.createElement('button');
     backBtn.type = 'button';
     backBtn.id = 'btn-back-to-book-menu';
+    backBtn.setAttribute('aria-label', 'Back to Book Menu');
     backBtn.className =
-      'min-h-[44px] inline-flex items-center gap-1.5 px-3 py-2 -ml-2 rounded-lg text-xs font-semibold text-[#68655F] dark:text-[#A39E93] hover:text-[#C86D51] dark:hover:text-[#D97E63] hover:bg-[#EFECE6] dark:hover:bg-[#2C2926] active:scale-95 transition-all cursor-pointer tactile-spring';
-    backBtn.innerHTML = `${CHEVRON_LEFT_SVG} <span>Back to Book Menu</span>`;
+      'min-h-[44px] min-w-[44px] inline-flex items-center gap-1 px-2.5 py-2 -ml-1 rounded-lg text-xs font-semibold text-[#68655F] dark:text-[#A39E93] hover:text-[#C86D51] dark:hover:text-[#D97E63] hover:bg-[#EFECE6] dark:hover:bg-[#2C2926] active:scale-95 transition-all cursor-pointer tactile-spring shrink-0';
+    backBtn.innerHTML = `${CHEVRON_LEFT_SVG} <span>Back</span>`;
     backBtn.addEventListener('click', () => {
       currentView = 'book-menu';
       render();
     });
 
-    const readLink = document.createElement('button');
-    readLink.type = 'button';
-    readLink.id = 'btn-shortcut-read-all';
-    readLink.className =
-      'min-h-[44px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono font-semibold text-[#4A607A] dark:text-[#5E7796] hover:underline cursor-pointer tactile-spring';
-    readLink.innerHTML = `${BOOK_OPEN_SVG} <span>Read All Chapters</span>`;
-    readLink.addEventListener('click', () => {
-      currentView = 'book-read';
-      render();
-    });
-    backBar.appendChild(backBtn);
-    backBar.appendChild(readLink);
-    wrap.appendChild(backBar);
-
-    // Book Info Header
-    const bookHeader = document.createElement('div');
-    bookHeader.className = 'flex items-center justify-between';
-
-    const leftH = document.createElement('div');
-    const h2 = document.createElement('h2');
-    h2.className = 'text-base font-serif font-semibold text-[#1C1B18] dark:text-[#F4F1EA]';
-    h2.textContent = book.title;
-    leftH.appendChild(h2);
-
-    if (book.author) {
-      const authorP = document.createElement('p');
-      authorP.className = 'text-xs text-[#68655F] dark:text-[#A39E93]';
-      authorP.textContent = `by ${book.author}`;
-      leftH.appendChild(authorP);
-    }
-
-    const habitBadge = document.createElement('span');
-    habitBadge.className =
-      'badge-sage inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium';
-    habitBadge.textContent = 'Auto-marks habit on Today';
-
-    bookHeader.appendChild(leftH);
-    bookHeader.appendChild(habitBadge);
-    wrap.appendChild(bookHeader);
-
-    // Chapter Dropdown Card
-    const dropdownCard = document.createElement('div');
-    dropdownCard.className = 'editorial-card flex flex-col gap-2 p-4 bg-[#FFFFFF] dark:bg-[#22201E] border-[#E6E4DF] dark:border-[#33302C]';
-
-    const dropdownLabel = document.createElement('div');
-    dropdownLabel.className = 'flex items-center justify-between';
-
-    const labelEl = document.createElement('label');
-    labelEl.htmlFor = 'chapter-select';
-    labelEl.className = 'text-xs font-bold uppercase tracking-wider text-[#68655F] dark:text-[#A39E93]';
-    labelEl.textContent = 'Select Chapter';
-
-    const sortHint = document.createElement('span');
-    sortHint.className = 'text-[11px] text-[#68655F] dark:text-[#A39E93]';
-    sortHint.textContent = 'Newest at top ↓ Oldest at bottom';
-
-    dropdownLabel.appendChild(labelEl);
-    dropdownLabel.appendChild(sortHint);
-    dropdownCard.appendChild(dropdownLabel);
+    const selectLabel = document.createElement('label');
+    selectLabel.htmlFor = 'chapter-select';
+    selectLabel.className = 'sr-only';
+    selectLabel.textContent = 'Select Chapter';
 
     const select = document.createElement('select');
     select.id = 'chapter-select';
+    select.setAttribute('aria-label', 'Select Chapter');
     select.className =
-      'w-full min-h-[44px] px-3.5 py-2.5 text-base font-medium rounded-lg border border-[#E6E4DF] dark:border-[#33302C] bg-[#F6F5F2] dark:bg-[#161514] text-[#1C1B18] dark:text-[#F4F1EA] focus:outline-none focus:ring-2 focus:ring-[#4A607A] cursor-pointer';
+      'flex-1 min-w-0 min-h-[44px] px-2.5 py-1.5 text-base font-medium rounded-lg border border-[#E6E4DF] dark:border-[#33302C] bg-[#FFFFFF] dark:bg-[#22201E] text-[#1C1B18] dark:text-[#F4F1EA] focus:outline-none focus:ring-2 focus:ring-[#4A607A] cursor-pointer';
     select.style.fontSize = '16px';
+
     const newOpt = document.createElement('option');
     newOpt.value = 'new';
-    newOpt.textContent = `✍️ + Write New Chapter (Active Draft)`;
+    newOpt.textContent = `+ Write New Chapter (Active Draft)`;
     newOpt.selected = selectedChapterId === 'new';
     select.appendChild(newOpt);
 
@@ -886,8 +844,8 @@ export function mount(rootEl) {
       const ch = sortedChapters[i];
       const opt = document.createElement('option');
       opt.value = ch.id;
-      const badge = i === 0 ? '(Latest Saved)' : '';
-      opt.textContent = `📖 ${ch.title} ${badge}`;
+      const badge = i === 0 ? ' (Latest)' : '';
+      opt.textContent = `${ch.title}${badge}`;
       opt.selected = selectedChapterId === ch.id;
       select.appendChild(opt);
     }
@@ -897,191 +855,155 @@ export function mount(rootEl) {
       render();
     });
 
-    dropdownCard.appendChild(select);
-    wrap.appendChild(dropdownCard);
+    const readLink = document.createElement('button');
+    readLink.type = 'button';
+    readLink.id = 'btn-shortcut-read-all';
+    readLink.setAttribute('aria-label', 'Read All Chapters');
+    readLink.title = 'Read All Chapters';
+    readLink.className =
+      'min-h-[44px] min-w-[44px] inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-mono font-semibold text-[#4A607A] dark:text-[#5E7796] hover:bg-[#EFECE6] dark:hover:bg-[#2C2926] cursor-pointer tactile-spring shrink-0';
+    readLink.innerHTML = `${BOOK_OPEN_SVG} <span class="hidden min-[380px]:inline">Read</span>`;
+    readLink.addEventListener('click', () => {
+      currentView = 'book-read';
+      render();
+    });
 
-    // Active Chapter Editor Card
+    backBar.appendChild(backBtn);
+    backBar.appendChild(selectLabel);
+    backBar.appendChild(select);
+    backBar.appendChild(readLink);
+    wrap.appendChild(backBar);
+
+    // 2. Borderless Chapter Title Heading Area
     const isNew = selectedChapterId === 'new';
     const currentChapter = isNew
       ? null
       : chapters.find((c) => c.id === selectedChapterId) || sortedChapters[0];
 
-    const editCard = document.createElement('div');
-    editCard.className =
-      'editorial-card flex flex-col gap-4 p-5 bg-[#FFFFFF] dark:bg-[#22201E] border-[#E6E4DF] dark:border-[#33302C]';
-
     const titleValue = isNew ? newChapterTitle : currentChapter?.title || '';
     const contentValue = isNew ? newChapterContent : currentChapter?.content || '';
 
-    const cardHeader = document.createElement('div');
-    cardHeader.className = 'flex items-center justify-between pb-2 border-b border-[#E6E4DF] dark:border-[#33302C]';
-
-    const modeTitle = document.createElement('span');
-    modeTitle.className = 'text-sm font-serif font-semibold text-[#4A607A] dark:text-[#5E7796] inline-flex items-center gap-1.5';
-    modeTitle.innerHTML = `${PENCIL_WRITE_SVG} <span>${isNew ? 'Writing New Chapter' : 'Editing Chapter Summary'}</span>`;
-
-    const statusSpan = document.createElement('span');
-    statusSpan.id = 'chapter-save-status';
-    statusSpan.className = 'text-xs text-[#68655F] dark:text-[#A39E93] font-mono';
-    statusSpan.textContent = chapterStatus;
-
-    cardHeader.appendChild(modeTitle);
-    cardHeader.appendChild(statusSpan);
-    editCard.appendChild(cardHeader);
-
-    // Title input field
     const titleGroup = document.createElement('div');
-    titleGroup.className = 'flex flex-col gap-1.5';
+    titleGroup.className =
+      'flex flex-col gap-0.5 px-4 pt-2.5 pb-1.5 border-b border-[#E6E4DF]/70 dark:border-[#33302C]/70 shrink-0';
+
+    const bookOverline = document.createElement('span');
+    bookOverline.className = 'text-[11px] font-mono font-semibold text-[#4A607A] dark:text-[#5E7796] truncate';
+    bookOverline.textContent = book.title;
 
     const titleLabel = document.createElement('label');
     titleLabel.htmlFor = 'input-chapter-title';
-    titleLabel.className = 'text-xs font-semibold text-[#68655F] dark:text-[#A39E93]';
+    titleLabel.className = 'sr-only';
     titleLabel.textContent = 'Chapter Title';
 
     const titleInput = document.createElement('input');
     titleInput.type = 'text';
     titleInput.id = 'input-chapter-title';
+    titleInput.setAttribute('aria-label', 'Chapter Title');
     titleInput.placeholder = `e.g. Chapter ${chapters.length + 1}: Key Principles`;
     titleInput.value = titleValue;
     titleInput.className =
-      'w-full min-h-[44px] px-3.5 py-2 text-base rounded-lg border border-[#E6E4DF] dark:border-[#33302C] bg-[#F6F5F2] dark:bg-[#161514] text-[#1C1B18] dark:text-[#F4F1EA] placeholder-[#68655F] focus:outline-none focus:ring-2 focus:ring-[#4A607A]';
+      'w-full min-h-[44px] py-1 text-base font-serif font-semibold bg-transparent text-[#1C1B18] dark:text-[#F4F1EA] placeholder-[#68655F]/75 dark:placeholder-[#A39E93]/75 focus:outline-none';
     titleInput.style.fontSize = '16px';
+
+    titleGroup.appendChild(bookOverline);
     titleGroup.appendChild(titleLabel);
     titleGroup.appendChild(titleInput);
-    editCard.appendChild(titleGroup);
+    wrap.appendChild(titleGroup);
 
-    // Content Editor field with List buttons
-    const contentGroup = document.createElement('div');
-    contentGroup.className = 'flex flex-col gap-1.5';
-
-    const contentHeader = document.createElement('div');
-    contentHeader.className = 'flex items-center justify-between';
-
-    const contentLabel = document.createElement('label');
-    contentLabel.className = 'text-xs font-semibold text-[#68655F] dark:text-[#A39E93]';
-    contentLabel.textContent = 'Summary & Takeaways';
-
-    const toolbar = document.createElement('div');
-    toolbar.className = 'flex items-center gap-1.5';
-
-    const bulletBtn = document.createElement('button');
-    bulletBtn.type = 'button';
-    bulletBtn.id = 'btn-chapter-bullet';
-    bulletBtn.title = 'Insert Bullet list';
-    bulletBtn.className =
-      'btn-secondary-surface min-h-[44px] px-3.5 py-1.5 rounded-lg text-xs font-mono font-semibold border border-[#E6E4DF] dark:border-[#33302C] text-[#68655F] dark:text-[#A39E93] hover:text-[#4A607A] hover:border-[#4A607A] transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95 tactile-spring';
-    bulletBtn.innerHTML = `${LIST_BULLET_SVG} <span>Bullet</span>`;
-
-    const numberBtn = document.createElement('button');
-    numberBtn.type = 'button';
-    numberBtn.id = 'btn-chapter-number';
-    numberBtn.title = 'Insert Numbered list';
-    numberBtn.className =
-      'btn-secondary-surface min-h-[44px] px-3.5 py-1.5 rounded-lg text-xs font-mono font-semibold border border-[#E6E4DF] dark:border-[#33302C] text-[#68655F] dark:text-[#A39E93] hover:text-[#4A607A] hover:border-[#4A607A] transition cursor-pointer inline-flex items-center gap-1.5 active:scale-95 tactile-spring';
-    numberBtn.innerHTML = `${LIST_NUMBER_SVG} <span>Numbered</span>`;
-    toolbar.appendChild(bulletBtn);
-    toolbar.appendChild(numberBtn);
-    contentHeader.appendChild(contentLabel);
-    contentHeader.appendChild(toolbar);
-
+    // 3. Edge-to-Edge Full-Height Summary Canvas
     const contentEditor = document.createElement('div');
     contentEditor.id = 'editor-chapter-content';
     contentEditor.setAttribute('contenteditable', 'true');
     contentEditor.setAttribute('role', 'textbox');
     contentEditor.setAttribute('aria-multiline', 'true');
+    contentEditor.setAttribute('aria-label', 'Summary & Takeaways');
+    contentEditor.style.fontSize = '16px';
     contentEditor.className =
-      'rich-editor w-full min-h-[180px] p-3.5 text-base rounded-lg border border-[#E6E4DF] dark:border-[#33302C] bg-[#F6F5F2] dark:bg-[#161514] text-[#1C1B18] dark:text-[#F4F1EA] focus:outline-none focus:ring-2 focus:ring-[#4A607A] overflow-y-auto leading-relaxed outline-none [&_ol]:list-decimal [&_ol]:list-outside [&_ol]:pl-7 [&_ol]:my-2 [&_ol]:space-y-1 [&_ul]:list-disc [&_ul]:list-outside [&_ul]:pl-7 [&_ul]:my-2 [&_ul]:space-y-1 [&_li]:pl-1 [&_li]:leading-relaxed [&_p]:my-1.5 [&_p]:leading-relaxed';
-    contentGroup.appendChild(contentHeader);
-    contentGroup.appendChild(contentEditor);
-    editCard.appendChild(contentGroup);
+      'rich-editor flex-1 min-h-0 w-full px-4 py-3 text-base bg-transparent text-[#1C1B18] dark:text-[#F4F1EA] focus:outline-none overflow-y-auto leading-relaxed [&_ol]:list-decimal [&_ol]:list-outside [&_ol]:pl-7 [&_ol]:my-2 [&_ol]:space-y-1 [&_ul]:list-disc [&_ul]:list-outside [&_ul]:pl-7 [&_ul]:my-2 [&_ul]:space-y-1 [&_li]:pl-1 [&_li]:leading-relaxed [&_p]:my-1.5 [&_p]:leading-relaxed';
+    wrap.appendChild(contentEditor);
 
-    // Footer actions
-    const footer = document.createElement('div');
-    footer.className = 'flex items-center justify-between pt-1';
+    // 4. Sticky Bottom Formatting Toolbar
+    let insertBulletFn = () => {};
+    let insertNumberFn = () => {};
 
-    const wordCountEl = document.createElement('span');
-    wordCountEl.id = 'chapter-word-count';
-    wordCountEl.className = 'text-xs text-[#68655F] dark:text-[#A39E93] font-mono';
-    wordCountEl.textContent = '0 words';
-    footer.appendChild(wordCountEl);
+    const primaryAction = isNew
+      ? {
+          id: 'btn-save-chapter',
+          label: 'Save Chapter ✓',
+          className:
+            'min-h-[44px] min-w-[44px] px-4 py-2 text-xs font-mono font-semibold rounded-lg bg-[#4A607A] text-[#FAF8F5] hover:opacity-90 active:scale-95 transition cursor-pointer tactile-spring whitespace-nowrap',
+          onClick: async () => {
+            const title = (titleInput.value || newChapterTitle || '').trim() || `Chapter ${chapters.length + 1}`;
+            const content = contentEditor.innerHTML || contentEditor.textContent || newChapterContent || '';
+            if (isBlank(content)) {
+              showToast('Please enter chapter notes before saving');
+              return;
+            }
 
-    if (isNew) {
-      const saveChBtn = document.createElement('button');
-      saveChBtn.type = 'button';
-      saveChBtn.id = 'btn-save-chapter';
-      saveChBtn.className =
-        'btn-terracotta px-5 py-2.5 text-white text-xs font-mono font-semibold rounded-lg transition cursor-pointer active:scale-95 tactile-spring';
-      saveChBtn.textContent = 'Save Chapter ✓';
-      saveChBtn.addEventListener('click', async () => {
-        const title = (titleInput.value || newChapterTitle || '').trim() || `Chapter ${chapters.length + 1}`;
-        const content = contentEditor.innerHTML || contentEditor.textContent || newChapterContent || '';
-        if (isBlank(content)) {
-          showToast('Please enter chapter notes before saving');
-          return;
+            try {
+              const created = await saveBookChapter({
+                bookId: book.id,
+                title,
+                content: htmlToMarkdownText(content),
+              });
+              selectedChapterId = created.id;
+              newChapterTitle = '';
+              newChapterContent = '';
+              showToast(`Saved "${title}"`);
+              render();
+            } catch (err) {
+              showToast(err.message || 'Failed to save chapter');
+            }
+          },
         }
+      : {
+          id: 'btn-save-existing-chapter',
+          label: 'Save Changes ✓',
+          className:
+            'min-h-[44px] min-w-[44px] px-4 py-2 text-xs font-mono font-semibold rounded-lg bg-[#4A607A] text-[#FAF8F5] hover:opacity-90 active:scale-95 transition cursor-pointer tactile-spring whitespace-nowrap',
+          onClick: async () => {
+            if (!currentChapter) return;
+            try {
+              await saveBookChapter({
+                id: currentChapter.id,
+                bookId: currentChapter.bookId,
+                title: currentChapter.title,
+                content: htmlToMarkdownText(currentChapter.content),
+              });
+              showToast('Chapter updated');
+              setChapterStatusText('Saved');
+            } catch (err) {
+              showToast(err.message || 'Failed to save');
+            }
+          },
+        };
 
-        try {
-          const created = await saveBookChapter({
-            bookId: book.id,
-            title,
-            content: htmlToMarkdownText(content),
-          });
-          selectedChapterId = created.id;
-          newChapterTitle = '';
-          newChapterContent = '';
-          showToast(`Saved "${title}"`);
-          render();
-        } catch (err) {
-          showToast(err.message || 'Failed to save chapter');
-        }
-      });
-      footer.appendChild(saveChBtn);
-    } else {
-      const rightBtns = document.createElement('div');
-      rightBtns.className = 'flex items-center gap-2';
-
-      const saveExistingBtn = document.createElement('button');
-      saveExistingBtn.type = 'button';
-      saveExistingBtn.id = 'btn-save-existing-chapter';
-      saveExistingBtn.className =
-        'btn-terracotta min-h-[44px] px-4 py-2 text-white text-xs font-mono font-semibold rounded-lg transition cursor-pointer active:scale-95 tactile-spring';
-      saveExistingBtn.textContent = 'Save Changes ✓';
-      saveExistingBtn.addEventListener('click', async () => {
-        if (!currentChapter) return;
-        try {
-          await saveBookChapter({
-            id: currentChapter.id,
-            bookId: currentChapter.bookId,
-            title: currentChapter.title,
-            content: htmlToMarkdownText(currentChapter.content),
-          });
-          showToast('Chapter updated');
-          statusSpan.textContent = 'Saved';
-        } catch (err) {
-          showToast(err.message || 'Failed to save');
-        }
-      });
-
-      const viewCompiledBtn = document.createElement('button');
-      viewCompiledBtn.type = 'button';
-      viewCompiledBtn.id = 'btn-view-compiled-reader';
-      viewCompiledBtn.className =
-        'btn-secondary-surface min-h-[44px] px-4 py-2 text-xs font-mono font-semibold rounded-lg border border-[#E6E4DF] dark:border-[#33302C] transition cursor-pointer inline-flex items-center gap-1.5 tactile-spring';
-      viewCompiledBtn.innerHTML = `${BOOK_OPEN_SVG} <span>Read Summary</span>`;
-      viewCompiledBtn.addEventListener('click', () => {
-        currentView = 'book-read';
-        render();
-      });
-
-      rightBtns.appendChild(saveExistingBtn);
-      rightBtns.appendChild(viewCompiledBtn);
-      footer.appendChild(rightBtns);
+    const { bar: bottomToolbar, wordCountEl, statusEl: statusSpan } = createWritingFormatToolbar({
+      accent: 'slate',
+      bulletId: 'btn-chapter-bullet',
+      numberId: 'btn-chapter-number',
+      wordCountId: 'chapter-word-count',
+      wordCountText: '0 words',
+      statusId: 'chapter-save-status',
+      statusText: chapterStatus,
+      primaryAction,
+      onBullet: () => insertBulletFn(),
+      onNumber: () => insertNumberFn(),
+    });
+    function setChapterStatusText(text) {
+      if (!statusSpan) return;
+      statusSpan.textContent = text;
+      statusSpan.className =
+        text === 'Saving...' || text === 'Error'
+          ? 'text-xs text-[#68655F] dark:text-[#A39E93] font-mono inline'
+          : 'text-xs text-[#68655F] dark:text-[#A39E93] font-mono hidden min-[380px]:inline';
     }
-
-    editCard.appendChild(footer);
+    setChapterStatusText(chapterStatus);
+    wrap.appendChild(bottomToolbar);
 
     titleInput.addEventListener('input', (e) => {
-      const val = e.target.value;
+      const val = e?.target?.value ?? titleInput.value;
       if (isNew) {
         newChapterTitle = val;
       } else if (currentChapter) {
@@ -1100,21 +1022,15 @@ export function mount(rootEl) {
       const textOnly = htmlToText(html);
       wordCountEl.textContent = `${textOnly ? textOnly.split(/\s+/).filter(Boolean).length : 0} words`;
     });
+    insertBulletFn = insertBullet;
+    insertNumberFn = insertNumber;
 
     const initText = htmlToText(contentValue);
     wordCountEl.textContent = `${initText ? initText.split(/\s+/).filter(Boolean).length : 0} words`;
-    bulletBtn.addEventListener('click', (e) => {
-      e.preventDefault();
-      insertBullet();
-    });
-    numberBtn.addEventListener('click', (e) => {
-      e.preventDefault();
-      insertNumber();
-    });
 
     function scheduleChapterAutosave() {
       if (!currentChapter) return;
-      statusSpan.textContent = 'Saving...';
+      setChapterStatusText('Saving...');
       clearTimeout(debounceTimer);
       debounceTimer = setTimeout(async () => {
         try {
@@ -1124,14 +1040,13 @@ export function mount(rootEl) {
             title: currentChapter.title,
             content: htmlToMarkdownText(currentChapter.content),
           });
-          statusSpan.textContent = 'Saved';
+          setChapterStatusText('Saved');
         } catch {
-          statusSpan.textContent = 'Error';
+          setChapterStatusText('Error');
         }
       }, 800);
     }
 
-    wrap.appendChild(editCard);
     return wrap;
   }
 
@@ -1343,7 +1258,7 @@ export function mount(rootEl) {
 
     const wrap = document.createElement('div');
     wrap.id = 'journal-view';
-    wrap.className = 'flex flex-col gap-4 animate-in fade-in duration-150 relative';
+    wrap.className = 'flex flex-col flex-1 min-h-0 h-full w-full animate-in fade-in duration-150 relative';
 
     let prompts = [...cachedPrompts];
     const blocks = parseStructuredJournalBlocks(rawContent);
@@ -1501,6 +1416,7 @@ export function mount(rootEl) {
 
   return () => {
     isMounted = false;
+    setWritingFocusMode?.(false);
     clearTimeout(debounceTimer);
     if (typeof pendingJournalFlush === 'function') {
       const flushFn = pendingJournalFlush;
